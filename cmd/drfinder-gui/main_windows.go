@@ -82,9 +82,40 @@ func (s *settings) sanitize() {
 	}
 }
 
+// settingsPath : en mode portable (clé USB), les réglages restent sur la clé,
+// à côté de l'exe ; sinon dans le profil Windows de l'utilisateur.
 func settingsPath() string {
+	if dir := portableDir(); dir != "" {
+		return filepath.Join(dir, "DRFinder.settings.json")
+	}
 	return filepath.Join(os.Getenv("LOCALAPPDATA"), "DRFinder", "settings.json")
 }
+
+var portable = sync.OnceValue(func() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	dir := filepath.Dir(exe)
+	root, _ := windows.UTF16PtrFromString(filepath.VolumeName(dir) + `\`)
+	_, forced := os.Stat(filepath.Join(dir, "DRFinder.portable"))
+	if windows.GetDriveType(root) != windows.DRIVE_REMOVABLE && forced != nil {
+		return "" // ni clé USB, ni mode portable forcé
+	}
+	// Le support doit être inscriptible (clé verrouillée en écriture : profil Windows).
+	f, err := os.CreateTemp(dir, ".drfinder-*")
+	if err != nil {
+		return ""
+	}
+	f.Close()
+	os.Remove(f.Name())
+	return dir
+})
+
+// portableDir renvoie le dossier de l'exe s'il est lancé depuis une clé USB
+// (ou si un fichier DRFinder.portable est posé à côté : utile pour les disques
+// USB que Windows présente comme des disques fixes). Sinon "".
+func portableDir() string { return portable() }
 
 func loadSettings() settings {
 	s := defaultSettings()
@@ -144,12 +175,7 @@ func main() {
 		},
 	})
 	if w == nil {
-		msg := "DRFinder a besoin du composant Microsoft Edge WebView2, absent de ce poste.\n\n" +
-			"Il est inclus dans Windows 11 et dans Windows 10 à jour. Sinon, installez « WebView2 Runtime » " +
-			"depuis le site de Microsoft, ou utilisez la version ligne de commande drfinder.exe."
-		t, _ := windows.UTF16PtrFromString("DRFinder")
-		m, _ := windows.UTF16PtrFromString(msg)
-		windows.MessageBox(0, m, t, windows.MB_ICONERROR|windows.MB_OK)
+		noWebView2()
 		os.Exit(1)
 	}
 	defer w.Destroy()
@@ -452,5 +478,33 @@ func setDarkTitleBar(hwnd uintptr, dark bool) {
 	// 20 = DWMWA_USE_IMMERSIVE_DARK_MODE ; 19 sur les Windows 10 plus anciens.
 	if r, _, _ := p.Call(hwnd, 20, uintptr(unsafe.Pointer(&v)), 4); r != 0 {
 		p.Call(hwnd, 19, uintptr(unsafe.Pointer(&v)), 4)
+	}
+}
+
+// noWebView2 : ce poste n'a pas le composant d'affichage de l'interface.
+// On propose la version ligne de commande, si elle est à côté de l'exe (clé USB).
+func noWebView2() {
+	title, _ := windows.UTF16PtrFromString("DRFinder")
+	base := "L'interface de DRFinder a besoin du composant Microsoft Edge WebView2, absent de ce poste " +
+		"(il est inclus dans Windows 11 et dans Windows 10 à jour).\n\n"
+	cli := ""
+	if exe, err := os.Executable(); err == nil {
+		if c := filepath.Join(filepath.Dir(exe), "drfinder.exe"); !strings.EqualFold(c, exe) {
+			if _, err := os.Stat(c); err == nil {
+				cli = c
+			}
+		}
+	}
+	if cli == "" {
+		m, _ := windows.UTF16PtrFromString(base + "Copiez drfinder.exe (version ligne de commande, sans prérequis) à côté de DRFinder.exe pour analyser quand même.")
+		windows.MessageBox(0, m, title, windows.MB_ICONWARNING|windows.MB_OK)
+		return
+	}
+	m, _ := windows.UTF16PtrFromString(base + "Lancer la version ligne de commande (drfinder.exe), qui fonctionne sans ce composant ?")
+	if r, _ := windows.MessageBox(0, m, title, windows.MB_ICONWARNING|windows.MB_YESNO); r == 6 { // IDYES
+		cmd := exec.Command(cli)
+		cmd.Dir = filepath.Dir(cli)
+		cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x00000010} // CREATE_NEW_CONSOLE
+		cmd.Start()
 	}
 }

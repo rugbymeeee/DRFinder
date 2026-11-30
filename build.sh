@@ -13,4 +13,5 @@ export CGO_ENABLED=0
 GOOS=linux   GOARCH=amd64 go build -p 2 -trimpath -ldflags "-s -w" -o dist/drfinder .
 GOOS=windows GOARCH=amd64 go build -p 2 -trimpath -ldflags "-s -w" -o dist/drfinder.exe .
 GOOS=windows GOARCH=amd64 go build -p 2 -trimpath -ldflags "-s -w -H windowsgui" -o dist/DRFinder.exe ./cmd/drfinder-gui
+cp packaging/LISEZMOI.txt dist/
 ls -lh dist

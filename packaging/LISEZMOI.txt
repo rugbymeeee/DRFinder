@@ -1,0 +1,36 @@
+﻿DRFinder - détection des marquages de classification (PDF, DOCX)
+=================================================================
+
+AUCUNE INSTALLATION. Copiez ce dossier sur une clé USB et lancez depuis n'importe quel PC Windows 10 ou 11 (64 bits).
+
+  DRFinder.exe   Interface graphique : double-cliquez.
+                 Vous pouvez aussi glisser un fichier ou un dossier sur son icône.
+  drfinder.exe   Version ligne de commande, sans aucun prérequis.
+                 Double-clic : le programme demande le chemin à analyser.
+                 Dans un terminal : drfinder.exe "D:\Documents" --csv resultats.csv
+
+Prérequis sur le PC
+-------------------
+- Interface (DRFinder.exe) : composant Microsoft Edge WebView2, déjà présent sur Windows 11
+  et sur Windows 10 à jour. S'il manque, DRFinder.exe propose de lancer drfinder.exe à la place.
+- Lecture des images (tampons, scans) : moteur OCR intégré à Windows. Rien à installer.
+- Rien d'autre : ni Go, ni .NET, ni droits administrateur.
+
+Clé USB (mode portable)
+-----------------------
+Lancé depuis une clé USB, DRFinder enregistre ses réglages (thème, options) sur la clé,
+dans DRFinder.settings.json : vous les retrouvez sur tous les PC.
+Si Windows voit votre support comme un disque fixe (certains SSD USB), créez à côté de l'exe
+un fichier vide nommé DRFinder.portable pour forcer ce mode.
+WebView2 garde un petit cache (quelques Mo) dans %LOCALAPPDATA%\DRFinder du PC utilisé.
+
+Confidentialité
+---------------
+L'analyse est entièrement locale : aucun fichier ni résultat ne quitte le PC.
+Les images lues sont copiées un instant dans le dossier temporaire de Windows, puis supprimées.
+
+Si Windows ou l'antivirus bloque l'exécution
+--------------------------------------------
+L'exécutable n'est pas signé. Sur un poste d'entreprise, une stratégie de sécurité (AppLocker,
+blocage des exécutables sur clé USB, restrictions PowerShell pour l'OCR) peut l'empêcher de
+fonctionner : demandez l'autorisation au service informatique.

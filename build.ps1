@@ -1,4 +1,4 @@
-# Compile DRFinder sous Windows. Produit dans dist\ :
+﻿# Compile DRFinder sous Windows. Produit dans dist\ :
 #   DRFinder.exe   interface graphique (WebView2)
 #   drfinder.exe   ligne de commande
 # Option : .\build.ps1 -Linux  ajoute dist\drfinder (ligne de commande Linux).
@@ -30,5 +30,8 @@ New-Item -ItemType Directory -Force dist | Out-Null
 Invoke-GoBuild windows 'dist\drfinder.exe' '.' '-s -w'
 Invoke-GoBuild windows 'dist\DRFinder.exe' './cmd/drfinder-gui' '-s -w -H windowsgui'
 if ($Linux) { Invoke-GoBuild linux 'dist\drfinder' '.' '-s -w' }
+Copy-Item packaging\LISEZMOI.txt dist\ -Force
+
+Write-Host "`nPrêt : copiez le contenu de dist\ sur la clé USB. Aucune installation n'est nécessaire sur les PC."
 
 Get-ChildItem dist | Format-Table Name, @{ n = 'Taille'; e = { '{0:N1} Mo' -f ($_.Length / 1MB) } } -AutoSize
