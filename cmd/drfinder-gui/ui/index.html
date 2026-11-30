@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DRFinder</title>
+<style>/*CSS*/</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span class="ico" data-ico="shield-check"></span>
+    <div>
+      <h1>DRFinder</h1>
+      <small>Détection des marquages de classification dans les PDF et DOCX</small>
+    </div>
+  </div>
+  <div class="spacer"></div>
+  <span class="pill" id="ocrPill" title="Moteur de lecture des images"><span class="dot"></span><span id="ocrText">Lecture d'images : vérification…</span></span>
+</header>
+
+<main>
+  <section class="panel" aria-labelledby="t-scan">
+    <h2 class="bar" id="t-scan">Analyse</h2>
+    <div class="pathrow">
+      <label class="field" for="path">
+        <span class="ico" data-ico="search"></span>
+        <input id="path" type="text" spellcheck="false" autocomplete="off"
+               placeholder="Chemin d'un fichier ou d'un dossier — ex. C:\Users\…\Documents">
+      </label>
+      <button class="btn btn-tertiary" id="pickFile"><span class="ico" data-ico="attach"></span>Fichier…</button>
+      <button class="btn btn-secondary" id="pickFolder"><span class="ico" data-ico="monitor"></span>Dossier…</button>
+    </div>
+    <div class="opts">
+      <label class="check" title="Lit le texte des images : tampons, en-têtes en image, documents scannés">
+        <input type="checkbox" id="optOCR" checked><span class="box"><span class="ico" data-ico="t-check"></span></span>
+        <span>Lire les images (tampons, scans)</span>
+      </label>
+      <label class="check" title="Lit aussi les images des documents où un marquage texte a déjà été trouvé (plus lent)">
+        <input type="checkbox" id="optAlways"><span class="box"><span class="ico" data-ico="t-check"></span></span>
+        <span>Lecture systématique des images</span>
+      </label>
+      <label class="check" title="Signale aussi le sigle « DR » isolé (risque de faux positifs)">
+        <input type="checkbox" id="optDR"><span class="box"><span class="ico" data-ico="t-check"></span></span>
+        <span>Sigle « DR » seul</span>
+      </label>
+      <div class="spacer"></div>
+      <button class="btn btn-stop" id="stop" hidden><span class="ico" data-ico="close"></span>Arrêter</button>
+      <button class="btn btn-primary" id="start"><span class="ico" data-ico="search"></span>Lancer l'analyse</button>
+    </div>
+    <div class="progress" id="progress"><span id="bar"></span></div>
+    <div class="status">
+      <span id="statusText">Choisissez un fichier ou un dossier, puis lancez l'analyse.</span>
+      <span class="current" id="current"></span>
+      <span class="num" id="elapsed"></span>
+    </div>
+  </section>
+
+  <section class="stats" aria-label="Synthèse">
+    <div class="stat"><div class="v" id="sTotal">0</div><div class="k">Fichiers analysés</div></div>
+    <div class="stat marked"><div class="v" id="sMarked">0</div><div class="k">Fichiers marqués</div></div>
+    <div class="stat clean"><div class="v" id="sClean">0</div><div class="k">Sans marquage</div></div>
+    <div class="stat err"><div class="v" id="sErr">0</div><div class="k">Erreurs de lecture</div></div>
+  </section>
+
+  <section class="panel results" aria-labelledby="t-res">
+    <h2 class="bar" id="t-res">Résultats</h2>
+    <div class="toolbar">
+      <div class="tabs" role="tablist">
+        <button class="tab" role="tab" aria-selected="true" data-tab="marked">Fichiers marqués<span class="count" id="cMarked">0</span></button>
+        <button class="tab" role="tab" aria-selected="false" data-tab="errors">Erreurs<span class="count" id="cErr">0</span></button>
+      </div>
+      <div class="spacer"></div>
+      <label class="field" for="filter"><span class="ico" data-ico="search"></span>
+        <input id="filter" type="text" placeholder="Filtrer par nom ou dossier" spellcheck="false"></label>
+      <select id="labelFilter" aria-label="Filtrer par marquage"><option value="">Tous les marquages</option></select>
+      <button class="btn btn-tertiary btn-sm" id="exportCSV" disabled><span class="ico" data-ico="print"></span>CSV</button>
+      <button class="btn btn-tertiary btn-sm" id="exportJSON" disabled><span class="ico" data-ico="print"></span>JSON</button>
+    </div>
+    <div class="list" id="list" role="list"></div>
+  </section>
+</main>
+
+<footer>
+  <span id="version">DRFinder</span>
+  <span class="spacer"></span>
+  <span>Analyse 100 % locale : aucun fichier ne quitte ce poste.</span>
+</footer>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>/*ICONS*/</script>
+<script>/*APP*/</script>
+</body>
+</html>

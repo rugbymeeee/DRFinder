@@ -1,0 +1,6 @@
+# Binaires compilés (./build.sh)
+/dist/
+*.exe
+# Résultats de tests locaux
+res.json
+__pycache__/
