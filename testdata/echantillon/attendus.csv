@@ -1,0 +1,27 @@
+﻿fichier;attendu;cas
+fr/DR_texte_corps.docx;DIFFUSION RESTREINTE;texte dans le corps
+fr/CD_en-tete.docx;CONFIDENTIEL DEFENSE;en-tête texte
+fr/TS_filigrane.docx;TRES SECRET;filigrane Word
+fr/DR_mot_coupe.docx;DIFFUSION RESTREINTE;mot coupé en plusieurs morceaux
+fr/DR_tampon_image_en-tete.docx;DIFFUSION RESTREINTE;tampon en image dans l'en-tête (OCR)
+fr/C_tampon_incline.docx;CONFIDENTIEL;tampon image incliné (OCR)
+fr/SD_page5.pdf;SECRET DEFENSE;PDF texte, marquage en page 5
+fr/C_scan.pdf;CONFIDENTIEL;PDF scanné (OCR)
+fr/C_scan_tampon_rouge_incline.pdf;CONFIDENTIEL;scan + tampon rouge incliné (OCR)
+fr/DR_pdf_texte_plus_tampon.pdf;DIFFUSION RESTREINTE;PDF texte + tampon image (OCR)
+en/RESTRICTED_footer.docx;RESTRICTED;footer text
+en/TOP_SECRET_stamp_header.docx;TOP SECRET;stamp image in header (OCR)
+en/OFFICIAL_SENSITIVE.pdf;OFFICIAL SENSITIVE;PDF text header
+en/CONFIDENTIAL_scan.pdf;CONFIDENTIAL;scanned PDF (OCR)
+en/NATO_RESTRICTED_stamp.pdf;NATO/UE RESTRICTED;PDF text + stamp image (OCR)
+negatifs/fr_sans_marquage_1.docx;AUCUN;texte banal (« secret de la réussite »…)
+negatifs/fr_logo_image.docx;AUCUN;logo en image sans marquage
+negatifs/fr_scan_sans_marquage.pdf;AUCUN;scan sans marquage
+negatifs/en_no_marking.pdf;AUCUN;plain text
+negatifs/en_no_marking.docx;AUCUN;plain text
+pieges/corrompu.pdf;ERREUR;PDF corrompu : doit être signalé en erreur
+pieges/vide.pdf;ERREUR;fichier vide
+pieges/~$verrou.docx;IGNORÉ;fichier verrou Word : ignoré
+pieges/notes.txt;IGNORÉ;format non analysé
+pieges/deux_marquages.docx;DIFFUSION RESTREINTE + CONFIDENTIEL DEFENSE;deux marquages
+pieges/sous/dossier/profond/cache.docx;DIFFUSION RESTREINTE;sous-dossier profond

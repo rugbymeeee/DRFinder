@@ -44,7 +44,7 @@ type app struct {
 	w webview2.WebView
 
 	mu       sync.Mutex
-	pending  []map[string]any
+	queue    []map[string]any // événements en attente, relevés par la page (poll)
 	running  bool
 	cancel   context.CancelFunc
 	findings []scan.Finding
@@ -187,9 +187,10 @@ func main() {
 	if len(os.Args) > 1 { // fichier ou dossier glissé sur l'icône de l'exe
 		argPath = os.Args[1]
 	}
-	must(w.Bind("ready", func() {
-		a.eval("drf.init", map[string]any{"version": version, "path": argPath})
+	must(w.Bind("ready", func() map[string]any {
+		return map[string]any{"version": version, "path": argPath}
 	}))
+	must(w.Bind("poll", a.poll))
 	must(w.Bind("pickFile", func() { a.pick(false) }))
 	must(w.Bind("pickFolder", func() { a.pick(true) }))
 	must(w.Bind("startScan", a.startScan))
@@ -225,21 +226,11 @@ func must(err error) {
 	}
 }
 
-// eval appelle une fonction JavaScript avec des arguments sérialisés en JSON,
-// depuis n'importe quelle goroutine.
-func (a *app) eval(fn string, args ...any) {
-	parts := make([]string, len(args))
-	for i, v := range args {
-		b, _ := json.Marshal(v) // json échappe aussi U+2028/2029
-		parts[i] = string(b)
-	}
-	js := fn + "(" + strings.Join(parts, ",") + ")"
-	a.w.Dispatch(func() { a.w.Eval(js) })
-}
-
 func (a *app) hwnd() uintptr { return uintptr(a.w.Window()) }
 
-func (a *app) toast(msg string, isErr bool) { a.eval("drf.toast", msg, isErr) }
+func (a *app) toast(msg string, isErr bool) {
+	a.post(map[string]any{"type": "toast", "msg": msg, "err": isErr})
+}
 
 func (a *app) pick(folder bool) {
 	go func() {
@@ -256,27 +247,30 @@ func (a *app) pick(folder bool) {
 			return
 		}
 		if p != "" {
-			a.eval("drf.picked", p)
+			a.post(map[string]any{"type": "picked", "path": p})
 		}
 	}()
 }
 
-// push met un événement en file ; flush les envoie par lots pour ne pas
-// surcharger l'interface quand des milliers de fichiers défilent.
-func (a *app) push(ev map[string]any) {
+// Communication Go -> page : la page relève elle-même la file d'événements
+// (poll, toutes les 150 ms pendant une analyse). Les réponses aux appels de la
+// page passent par le fil de l'interface, ce qui est fiable ; un envoi direct
+// depuis une goroutine (Dispatch) restait bloqué jusqu'au clic suivant.
+func (a *app) post(ev map[string]any) {
 	a.mu.Lock()
-	a.pending = append(a.pending, ev)
+	a.queue = append(a.queue, ev)
 	a.mu.Unlock()
 }
 
-func (a *app) flush() {
+func (a *app) poll() []map[string]any {
 	a.mu.Lock()
-	evs := a.pending
-	a.pending = nil
-	a.mu.Unlock()
-	if len(evs) > 0 {
-		a.eval("drf.events", evs)
+	defer a.mu.Unlock()
+	evs := a.queue
+	a.queue = nil
+	if evs == nil {
+		return []map[string]any{}
 	}
+	return evs
 }
 
 func (a *app) startScan(path string, o scanOpts) error {
@@ -291,30 +285,16 @@ func (a *app) startScan(path string, o scanOpts) error {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	a.running, a.cancel = true, cancel
-	a.findings, a.errs, a.pending = nil, nil, nil
+	a.findings, a.errs = nil, nil
 	a.mu.Unlock()
 
 	workers := workersFor(o.Perf)
 
 	go func() {
-		stop := make(chan struct{})
-		go func() {
-			t := time.NewTicker(150 * time.Millisecond)
-			defer t.Stop()
-			for {
-				select {
-				case <-t.C:
-					a.flush()
-				case <-stop:
-					return
-				}
-			}
-		}()
-
 		err := scan.Run(ctx, scan.Options{NoOCR: !o.OCR, OCRAlways: o.Always, WithDR: o.DR, Workers: workers},
 			[]string{path}, scan.Hooks{
-				OCRStatus: func(ok bool, msg string) { a.eval("drf.ocr", ok, msg) },
-				Total:     func(n int) { a.push(map[string]any{"type": "total", "n": n}) },
+				OCRStatus: func(ok bool, msg string) { a.post(map[string]any{"type": "ocr", "ok": ok, "msg": msg}) },
+				Total:     func(n int) { a.post(map[string]any{"type": "total", "n": n}) },
 				Result: func(r scan.Result) {
 					ev := map[string]any{"type": "result", "path": r.Path}
 					a.mu.Lock()
@@ -326,10 +306,9 @@ func (a *app) startScan(path string, o scanOpts) error {
 						a.findings = append(a.findings, r.Findings...)
 					}
 					a.mu.Unlock()
-					a.push(ev)
+					a.post(ev)
 				},
 			})
-		close(stop)
 		done := map[string]any{"type": "done"}
 		if err != nil {
 			done["error"] = err.Error()
@@ -338,8 +317,7 @@ func (a *app) startScan(path string, o scanOpts) error {
 		a.mu.Lock()
 		a.running, a.cancel = false, nil
 		a.mu.Unlock()
-		a.push(done)
-		a.flush()
+		a.post(done)
 		cancel()
 	}()
 	return nil

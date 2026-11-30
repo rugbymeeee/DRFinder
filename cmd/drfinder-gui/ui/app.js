@@ -212,7 +212,6 @@ window.drf = {
     applyTheme();
     render();
   },
-  picked(path) { if (path) { $("path").value = path; $("path").focus(); } },
   ocr(ok, msg) {
     const pill = $("ocrPill");
     pill.classList.toggle("ok", ok);
@@ -234,14 +233,29 @@ window.drf = {
         else state.clean++;
       } else if (ev.type === "done") {
         finish(ev);
+      } else if (ev.type === "ocr") {
+        drf.ocr(ev.ok, ev.msg);
+      } else if (ev.type === "toast") {
+        toast(ev.msg, ev.err);
+      } else if (ev.type === "picked" && ev.path) {
+        $("path").value = ev.path;
+        $("path").focus();
       }
     }
     if (changedLabels) refreshLabelFilter();
     updateStats();
     render();
   },
-  toast(msg, isErr) { toast(msg, isErr); },
 };
+
+// Relève les événements du programme : souvent pendant une analyse, rarement sinon.
+async function pump() {
+  try {
+    const evs = await window.poll();
+    if (evs && evs.length) drf.events(evs);
+  } catch (e) { /* programme occupé : on réessaie au tour suivant */ }
+  setTimeout(pump, state.running ? 150 : 400);
+}
 
 function setRunning(r) {
   state.running = r;
@@ -336,4 +350,4 @@ document.addEventListener("keydown", (e) => {
   if (e.ctrlKey && e.key === ",") { e.preventDefault(); $("openSettings").click(); }
 });
 
-window.ready && window.ready();
+window.ready().then((info) => { drf.init(info); pump(); });
