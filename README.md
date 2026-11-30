@@ -12,11 +12,19 @@ Un mot seul (SECRET, CONFIDENTIEL, RESTRICTED…) n'est retenu qu'en MAJUSCULES,
 
 | Fichier | Rôle |
 |---|---|
-| `DRFinder.exe` | Interface graphique Windows (charte Siemens). Nécessite WebView2, présent sur Windows 10 à jour et Windows 11. |
+| `DRFinder.exe` | Interface graphique Windows. Nécessite WebView2, présent sur Windows 10 à jour et Windows 11. |
 | `drfinder.exe` | Ligne de commande Windows |
 | `drfinder` | Ligne de commande Linux |
 
 Chaque exécutable est un fichier unique, sans installation.
+
+## Interface Windows
+
+Les paramètres (engrenage en haut à droite, ou `Ctrl+,`) permettent de choisir :
+- **le thème** : *Selon Windows* (par défaut), *Clair*, *Sombre* ou *Siemens* (charte « Deep Blue ») ;
+- **l'utilisation du processeur** : *Économe* (¼ des cœurs), *Équilibré* (½, par défaut) ou *Rapide* (tous).
+
+Les réglages et les options d'analyse sont mémorisés dans `%LOCALAPPDATA%\DRFinder\settings.json`.
 
 ## Ligne de commande
 
@@ -42,10 +50,22 @@ Le moteur ne démarre qu'à la première image, et une image déjà lue (logo r�
 
 ## Compilation
 
+Prérequis : [Go](https://go.dev/dl/), version indiquée dans `go.mod` ou plus récente. Aucun compilateur C n'est nécessaire.
+
+**Sous Windows** : double-cliquez `build.bat`, ou dans PowerShell :
+
 ```
-./build.sh          # produit dist/drfinder, dist/drfinder.exe, dist/DRFinder.exe
-go test ./...
+.\build.ps1            # dist\DRFinder.exe et dist\drfinder.exe
+.\build.ps1 -Linux     # ajoute dist\drfinder (Linux)
 ```
+
+**Sous Linux** :
+
+```
+./build.sh             # dist/drfinder, dist/drfinder.exe, dist/DRFinder.exe
+```
+
+Tests : `go test ./...`
 
 L'icône, le manifeste et la version de `DRFinder.exe` sont dans `cmd/drfinder-gui/rsrc_windows_amd64.syso`, généré depuis `winres/` (voir `build.sh`).
 

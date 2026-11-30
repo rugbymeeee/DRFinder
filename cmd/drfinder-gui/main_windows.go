@@ -52,9 +52,77 @@ type app struct {
 }
 
 type scanOpts struct {
-	OCR    bool `json:"ocr"`
-	Always bool `json:"always"`
-	DR     bool `json:"dr"`
+	OCR    bool   `json:"ocr"`
+	Always bool   `json:"always"`
+	DR     bool   `json:"dr"`
+	Perf   string `json:"perf"`
+}
+
+// settings : réglages de l'interface, dans %LOCALAPPDATA%\DRFinder\settings.json.
+type settings struct {
+	Theme  string `json:"theme"` // system | light | dark | siemens
+	Perf   string `json:"perf"`  // eco | balanced | fast
+	OCR    bool   `json:"ocr"`
+	Always bool   `json:"always"`
+	DR     bool   `json:"dr"`
+}
+
+func defaultSettings() settings { return settings{Theme: "system", Perf: "balanced", OCR: true} }
+
+func (s *settings) sanitize() {
+	switch s.Theme {
+	case "system", "light", "dark", "siemens":
+	default:
+		s.Theme = "system"
+	}
+	switch s.Perf {
+	case "eco", "balanced", "fast":
+	default:
+		s.Perf = "balanced"
+	}
+}
+
+func settingsPath() string {
+	return filepath.Join(os.Getenv("LOCALAPPDATA"), "DRFinder", "settings.json")
+}
+
+func loadSettings() settings {
+	s := defaultSettings()
+	if b, err := os.ReadFile(settingsPath()); err == nil {
+		_ = json.Unmarshal(b, &s) // fichier abîmé : on garde les valeurs par défaut
+	}
+	s.sanitize()
+	return s
+}
+
+func saveSettings(s settings) error {
+	s.sanitize()
+	b, err := json.MarshalIndent(s, "", "  ")
+	if err != nil {
+		return err
+	}
+	p := settingsPath()
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	tmp := p + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, p)
+}
+
+// workersFor traduit le réglage « utilisation du processeur » en nombre de fichiers en parallèle.
+func workersFor(perf string) int {
+	n := runtime.NumCPU()
+	switch perf {
+	case "eco":
+		return max(1, n/4)
+	case "fast":
+		return n
+	default:
+		return max(1, n/2)
+	}
 }
 
 func main() {
@@ -103,8 +171,14 @@ func main() {
 	must(w.Bind("openFile", a.openFile))
 	must(w.Bind("revealFile", a.revealFile))
 	must(w.Bind("exportReport", a.exportReport))
+	must(w.Bind("saveSettings", func(s settings) error { return saveSettings(s) }))
+	must(w.Bind("setDarkTitleBar", func(dark bool) { setDarkTitleBar(a.hwnd(), dark) }))
 
+	st := loadSettings()
+	setDarkTitleBar(uintptr(w.Window()), st.Theme == "dark" || st.Theme == "siemens")
+	stJSON, _ := json.Marshal(st) // json échappe < > & : sûr dans une balise <script>
 	page := strings.NewReplacer(
+		"/*SETTINGS*/", string(stJSON),
 		"/*CSS*/", pageCSS,
 		"/*ICONS*/", pageIcons,
 		"/*APP*/", pageJS,
@@ -194,8 +268,7 @@ func (a *app) startScan(path string, o scanOpts) error {
 	a.findings, a.errs, a.pending = nil, nil, nil
 	a.mu.Unlock()
 
-	// Ménage le poste : la moitié des cœurs au plus.
-	workers := max(1, runtime.NumCPU()/2)
+	workers := workersFor(o.Perf)
 
 	go func() {
 		stop := make(chan struct{})
@@ -362,5 +435,22 @@ func setWindowIcon(hwnd uintptr, dataDir string) {
 		if h, _, _ := loadImage.Call(0, uintptr(unsafe.Pointer(path)), imageIcon, px, px, lrLoadFromFile); h != 0 {
 			sendMessage.Call(hwnd, wmSetIcon, ic.which, h)
 		}
+	}
+}
+
+// setDarkTitleBar assortit la barre de titre Windows au thème (Windows 10 20H1+ / 11).
+func setDarkTitleBar(hwnd uintptr, dark bool) {
+	dwm := windows.NewLazySystemDLL("dwmapi.dll")
+	p := dwm.NewProc("DwmSetWindowAttribute")
+	if p.Find() != nil {
+		return
+	}
+	var v int32
+	if dark {
+		v = 1
+	}
+	// 20 = DWMWA_USE_IMMERSIVE_DARK_MODE ; 19 sur les Windows 10 plus anciens.
+	if r, _, _ := p.Call(hwnd, 20, uintptr(unsafe.Pointer(&v)), 4); r != 0 {
+		p.Call(hwnd, 19, uintptr(unsafe.Pointer(&v)), 4)
 	}
 }

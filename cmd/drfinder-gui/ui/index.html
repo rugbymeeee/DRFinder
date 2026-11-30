@@ -1,9 +1,18 @@
 <!doctype html>
-<html lang="fr">
+<html lang="fr" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DRFinder</title>
+<script>
+  // Réglages injectés par le programme : thème appliqué avant le premier affichage.
+  window.__SETTINGS = /*SETTINGS*/;
+  (function () {
+    var t = (window.__SETTINGS || {}).theme || "system";
+    if (t === "system") t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    document.documentElement.dataset.theme = t;
+  })();
+</script>
 <style>/*CSS*/</style>
 </head>
 <body>
@@ -16,7 +25,8 @@
     </div>
   </div>
   <div class="spacer"></div>
-  <span class="pill" id="ocrPill" title="Moteur de lecture des images"><span class="dot"></span><span id="ocrText">Lecture d'images : vérification…</span></span>
+  <span class="pill" id="ocrPill" title="Moteur de lecture des images"><span class="dot"></span><span id="ocrText">Lecture d'images : au lancement</span></span>
+  <button class="iconbtn" id="openSettings" title="Paramètres" aria-label="Paramètres"><span class="ico" data-ico="t-settings"></span></button>
 </header>
 
 <main>
@@ -87,6 +97,44 @@
   <span>Analyse 100 % locale : aucun fichier ne quitte ce poste.</span>
 </footer>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<dialog class="settings" id="settings" aria-labelledby="t-settings">
+  <div class="dlg-head">
+    <h2 id="t-settings">Paramètres</h2>
+    <button class="iconbtn" id="closeSettings" aria-label="Fermer"><span class="ico" data-ico="close"></span></button>
+  </div>
+  <div class="dlg-body">
+    <h3>Thème</h3>
+    <div class="choices" role="radiogroup" aria-label="Thème">
+      <label class="choice"><input type="radio" name="theme" value="system"><span class="card">
+        <span class="swatch sw-system"><i class="s-bar"></i><i class="s-btn"></i></span>
+        <span class="name">Selon Windows</span><span class="desc">Clair ou sombre, comme le système</span></span></label>
+      <label class="choice"><input type="radio" name="theme" value="light"><span class="card">
+        <span class="swatch sw-light"><i class="s-bar"></i><i class="s-btn"></i></span>
+        <span class="name">Clair</span><span class="desc">Thème générique</span></span></label>
+      <label class="choice"><input type="radio" name="theme" value="dark"><span class="card">
+        <span class="swatch sw-dark"><i class="s-bar"></i><i class="s-btn"></i></span>
+        <span class="name">Sombre</span><span class="desc">Thème générique</span></span></label>
+      <label class="choice"><input type="radio" name="theme" value="siemens"><span class="card">
+        <span class="swatch sw-siemens"><i class="s-bar"></i><i class="s-btn"></i></span>
+        <span class="name">Siemens</span><span class="desc">Charte « Deep Blue »</span></span></label>
+    </div>
+
+    <h3>Utilisation du processeur pendant l'analyse</h3>
+    <div class="choices three" role="radiogroup" aria-label="Utilisation du processeur">
+      <label class="choice"><input type="radio" name="perf" value="eco"><span class="card">
+        <span class="name">Économe</span><span class="desc">Un quart des cœurs : le poste reste parfaitement fluide</span></span></label>
+      <label class="choice"><input type="radio" name="perf" value="balanced"><span class="card">
+        <span class="name">Équilibré</span><span class="desc">La moitié des cœurs (recommandé)</span></span></label>
+      <label class="choice"><input type="radio" name="perf" value="fast"><span class="card">
+        <span class="name">Rapide</span><span class="desc">Tous les cœurs : analyse la plus courte</span></span></label>
+    </div>
+    <p class="hint">Dans tous les cas, DRFinder tourne en priorité basse : Windows lui reprend le processeur dès qu'une autre application en a besoin.</p>
+  </div>
+  <div class="dlg-foot">
+    <button class="btn btn-primary btn-sm" id="doneSettings">Terminé</button>
+  </div>
+</dialog>
 <script>/*ICONS*/</script>
 <script>/*APP*/</script>
 </body>

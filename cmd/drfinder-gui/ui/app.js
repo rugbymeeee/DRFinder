@@ -12,6 +12,27 @@ function icon(name) {
 }
 document.querySelectorAll("[data-ico]").forEach((el) => { el.innerHTML = ICONS[el.dataset.ico] || ""; });
 
+// --- réglages (enregistrés par le programme dans %LOCALAPPDATA%\DRFinder\settings.json)
+const THEMES = ["system", "light", "dark", "siemens"];
+const PERFS = ["eco", "balanced", "fast"];
+const settings = Object.assign({ theme: "system", perf: "balanced", ocr: true, always: false, dr: false }, window.__SETTINGS || {});
+if (!THEMES.includes(settings.theme)) settings.theme = "system";
+if (!PERFS.includes(settings.perf)) settings.perf = "balanced";
+const darkQuery = matchMedia("(prefers-color-scheme: dark)");
+
+function applyTheme() {
+  const t = settings.theme === "system" ? (darkQuery.matches ? "dark" : "light") : settings.theme;
+  document.documentElement.dataset.theme = t;
+  if (window.setDarkTitleBar) window.setDarkTitleBar(t !== "light"); // barre de titre Windows assortie
+}
+darkQuery.addEventListener("change", () => { if (settings.theme === "system") applyTheme(); });
+
+let saveTimer = null;
+function saveSettings() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => { if (window.saveSettings) window.saveSettings(settings); }, 200);
+}
+
 // --- gravité des marquages (couleur des badges)
 const SEV = {
   "TRES SECRET": 3, "TOP SECRET": 3, "SECRET DEFENSE": 3, "SECRET": 3,
@@ -188,6 +209,7 @@ window.drf = {
   init(info) {
     $("version").textContent = "DRFinder " + info.version;
     if (info.path) $("path").value = info.path;
+    applyTheme();
     render();
   },
   picked(path) { if (path) { $("path").value = path; $("path").focus(); } },
@@ -259,7 +281,7 @@ async function start() {
   $("elapsed").textContent = "00:00";
   state.timer = setInterval(() => { $("elapsed").textContent = fmtTime(Date.now() - state.t0); }, 1000);
   try {
-    await window.startScan(path, { ocr: $("optOCR").checked, always: $("optAlways").checked, dr: $("optDR").checked });
+    await window.startScan(path, { ocr: $("optOCR").checked, always: $("optAlways").checked, dr: $("optDR").checked, perf: settings.perf });
   } catch (e) {
     finish({ error: String(e) });
   }
@@ -270,7 +292,31 @@ $("stop").onclick = () => { window.stopScan(); $("statusText").textContent = "Ar
 $("path").onkeydown = (e) => { if (e.key === "Enter" && !state.running) start(); };
 $("pickFile").onclick = () => window.pickFile();
 $("pickFolder").onclick = () => window.pickFolder();
-$("optOCR").onchange = () => { $("optAlways").disabled = !$("optOCR").checked; };
+// Options d'analyse : restaurées et mémorisées.
+$("optOCR").checked = !!settings.ocr;
+$("optAlways").checked = !!settings.always;
+$("optDR").checked = !!settings.dr;
+$("optAlways").disabled = !settings.ocr;
+$("optOCR").onchange = () => { $("optAlways").disabled = !$("optOCR").checked; settings.ocr = $("optOCR").checked; saveSettings(); };
+$("optAlways").onchange = () => { settings.always = $("optAlways").checked; saveSettings(); };
+$("optDR").onchange = () => { settings.dr = $("optDR").checked; saveSettings(); };
+
+// Fenêtre des paramètres : chaque choix s'applique tout de suite.
+const dlg = $("settings");
+$("openSettings").onclick = () => {
+  document.querySelector(`input[name="theme"][value="${settings.theme}"]`).checked = true;
+  document.querySelector(`input[name="perf"][value="${settings.perf}"]`).checked = true;
+  dlg.showModal();
+};
+$("closeSettings").onclick = () => dlg.close();
+$("doneSettings").onclick = () => dlg.close();
+dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); }); // clic sur le fond
+document.querySelectorAll('input[name="theme"]').forEach((r) => {
+  r.onchange = () => { settings.theme = r.value; applyTheme(); saveSettings(); };
+});
+document.querySelectorAll('input[name="perf"]').forEach((r) => {
+  r.onchange = () => { settings.perf = r.value; saveSettings(); };
+});
 $("filter").oninput = render;
 $("labelFilter").onchange = render;
 $("exportCSV").onclick = () => window.exportReport("csv");
@@ -284,6 +330,10 @@ document.querySelectorAll(".tab").forEach((t) => {
 });
 // Désactive le menu contextuel et le zoom du navigateur (application, pas page web).
 document.addEventListener("contextmenu", (e) => { if (!e.target.closest("input")) e.preventDefault(); });
-document.addEventListener("keydown", (e) => { if (e.ctrlKey && ["+", "-", "=", "0", "p", "f", "r"].includes(e.key)) e.preventDefault(); if (e.key === "F5") e.preventDefault(); });
+document.addEventListener("keydown", (e) => {
+  if (e.ctrlKey && ["+", "-", "=", "0", "p", "f", "r"].includes(e.key)) e.preventDefault();
+  if (e.key === "F5") e.preventDefault();
+  if (e.ctrlKey && e.key === ",") { e.preventDefault(); $("openSettings").click(); }
+});
 
 window.ready && window.ready();
