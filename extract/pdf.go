@@ -24,9 +24,17 @@ func PDFText(file string) (chunks []Chunk, err error) {
 	}()
 	f, r, err := pdf.Open(file)
 	if err != nil {
-		return nil, err
+		// Table de références (xref) abîmée : fréquent après un transfert qui a
+		// converti les fins de ligne (Git sous Windows, FTP en mode texte, e-mail).
+		// pdfcpu sait la reconstruire : on réécrit le PDF en mémoire, puis on relit.
+		r2, rerr := repairPDF(file)
+		if rerr != nil {
+			return nil, err // l'erreur d'origine est la plus parlante
+		}
+		r = r2
+	} else {
+		defer f.Close()
 	}
-	defer f.Close()
 	n := r.NumPage()
 	for i := 1; i <= n; i++ {
 		txt, perr := pageText(r.Page(i))
@@ -109,4 +117,28 @@ func PDFImages(file string) (imgs []Image, err error) {
 		err = nil
 	}
 	return imgs, err
+}
+
+// repairPDF reconstruit un PDF à la structure abîmée et renvoie un lecteur sur
+// la version réparée, en mémoire. Le fichier d'origine n'est jamais modifié.
+func repairPDF(file string) (r *pdf.Reader, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = fmt.Errorf("réparation impossible : %v", p)
+		}
+	}()
+	f, err := os.Open(file)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	ctx, err := api.ReadContext(context.Background(), f, pdfConf)
+	if err != nil {
+		return nil, err
+	}
+	var buf bytes.Buffer
+	if err := api.WriteContext(context.Background(), ctx, &buf); err != nil {
+		return nil, err
+	}
+	return pdf.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
 }

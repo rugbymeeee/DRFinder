@@ -1,180 +1,218 @@
-// Interface DRFinder. Les fonctions Go (pickFile, startScan...) sont injectées
-// par WebView2 ; Go rappelle window.drf.* pour pousser les événements.
+// Interface DRFinder. Les fonctions Go (ready, poll, startScan, pickFile...) sont
+// injectées par WebView2. La page relève elle-même les événements du programme (poll).
 "use strict";
 const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+};
 
-// --- icônes
-function icon(name) {
-  const s = document.createElement("span");
-  s.className = "ico";
-  s.innerHTML = ICONS[name] || "";
+// ---------- icônes (SVG intégrés, trait 1.5 px, grille 16 px) ----------
+const ICONS = {
+  shield: '<path d="M8 1.5l5.5 2v4.2c0 3.3-2.3 5.7-5.5 6.8-3.2-1.1-5.5-3.5-5.5-6.8V3.5z"/><path d="M5.6 8.1l1.7 1.7 3.2-3.3"/>',
+  folder: '<path d="M1.8 4.2c0-.6.5-1 1-1h3.4l1.5 1.6h5.5c.6 0 1 .4 1 1v6.8c0 .6-.4 1-1 1H2.8c-.5 0-1-.4-1-1z"/>',
+  file: '<path d="M4 1.8h5l3.2 3.2v9.2H4z"/><path d="M9 1.8V5h3.2"/>',
+  play: '<path d="M5 3.2l7.5 4.8L5 12.8z" fill="currentColor"/>',
+  stop: '<rect x="4" y="4" width="8" height="8" rx="1" fill="currentColor"/>',
+  search: '<circle cx="7" cy="7" r="4.3"/><path d="M10.2 10.2l3.6 3.6"/>',
+  chevron: '<path d="M4.5 6.2L8 9.7l3.5-3.5"/>',
+  download: '<path d="M8 2.2v8"/><path d="M4.8 7.2L8 10.4l3.2-3.2"/><path d="M2.8 13.5h10.4"/>',
+  open: '<path d="M9 2.5h4.5V7"/><path d="M13.5 2.5L7.5 8.5"/><path d="M12 9.8v3.7H2.5V4H6"/>',
+  copy: '<rect x="5.2" y="5.2" width="8.3" height="8.3" rx="1"/><path d="M3.2 10.8H2.5V2.5h8.3v.7"/>',
+  lock: '<rect x="3" y="7" width="10" height="7" rx="1"/><path d="M5.2 7V5a2.8 2.8 0 015.6 0v2"/>',
+  image: '<rect x="2" y="3" width="12" height="10" rx="1"/><circle cx="5.8" cy="6.4" r="1.1"/><path d="M2.5 12l3.6-3.4 2.4 2.3 2-1.8 3 2.7"/>',
+  text: '<path d="M3 3.5h10"/><path d="M8 3.5v9"/><path d="M6 12.5h4"/>',
+  check: '<circle cx="8" cy="8" r="6"/><path d="M5.3 8.2l1.9 1.9 3.6-3.8"/>',
+  alert: '<path d="M8 2.2l6.2 11H1.8z"/><path d="M8 6.6v3"/><path d="M8 11.4v.1"/>',
+  info: '<circle cx="8" cy="8" r="6"/><path d="M8 7.3v4"/><path d="M8 5v.1"/>',
+};
+function ico(name) {
+  const s = el("span", "ico");
+  s.setAttribute("aria-hidden", "true");
+  s.innerHTML = '<svg viewBox="0 0 16 16">' + (ICONS[name] || "") + "</svg>";
   return s;
 }
-document.querySelectorAll("[data-ico]").forEach((el) => { el.innerHTML = ICONS[el.dataset.ico] || ""; });
+document.querySelectorAll("[data-ico]").forEach((n) => {
+  n.classList.add("ico");
+  n.setAttribute("aria-hidden", "true");
+  n.innerHTML = '<svg viewBox="0 0 16 16">' + (ICONS[n.dataset.ico] || "") + "</svg>";
+});
 
-// --- réglages (enregistrés par le programme dans %LOCALAPPDATA%\DRFinder\settings.json)
-const THEMES = ["system", "light", "dark", "siemens"];
+// ---------- réglages (enregistrés par le programme) ----------
+const THEMES = ["dark", "light", "system", "siemens"];
 const PERFS = ["eco", "balanced", "fast"];
-const settings = Object.assign({ theme: "system", perf: "balanced", ocr: true, always: false, dr: false }, window.__SETTINGS || {});
-if (!THEMES.includes(settings.theme)) settings.theme = "system";
+const settings = Object.assign({ theme: "dark", perf: "balanced", ocr: true, always: false, dr: false }, window.__SETTINGS || {});
+if (!THEMES.includes(settings.theme)) settings.theme = "dark";
 if (!PERFS.includes(settings.perf)) settings.perf = "balanced";
 const darkQuery = matchMedia("(prefers-color-scheme: dark)");
 
 function applyTheme() {
   const t = settings.theme === "system" ? (darkQuery.matches ? "dark" : "light") : settings.theme;
   document.documentElement.dataset.theme = t;
-  if (window.setDarkTitleBar) window.setDarkTitleBar(t !== "light"); // barre de titre Windows assortie
+  if (window.setDarkTitleBar) window.setDarkTitleBar(t !== "light");
 }
 darkQuery.addEventListener("change", () => { if (settings.theme === "system") applyTheme(); });
 
 let saveTimer = null;
 function saveSettings() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => { if (window.saveSettings) window.saveSettings(settings); }, 200);
+  saveTimer = setTimeout(() => { if (window.saveSettings) window.saveSettings(settings); }, 250);
+  updateStatusbar();
 }
 
-// --- gravité des marquages (couleur des badges)
+// ---------- niveaux de classification ----------
 const SEV = {
   "TRES SECRET": 3, "TOP SECRET": 3, "SECRET DEFENSE": 3, "SECRET": 3,
   "CONFIDENTIEL DEFENSE": 2, "CONFIDENTIEL": 2, "CONFIDENTIAL": 2, "NATO/UE RESTRICTED": 2,
   "DIFFUSION RESTREINTE": 1, "RESTRICTED": 1, "DR": 1, "OFFICIAL SENSITIVE": 1, "FOUO": 1, "SPECIAL FRANCE": 1,
 };
+const LEVEL = { 3: "Secret", 2: "Confidentiel", 1: "Restreint", 0: "Autre" };
 const sev = (l) => SEV[l] ?? 0;
-const badge = (l) => { const b = document.createElement("span"); b.className = "badge sev-" + sev(l); b.textContent = l; return b; };
+const stamp = (l) => el("span", "stamp s" + sev(l), l);
 
-// --- état
-const state = { running: false, total: 0, done: 0, marked: new Map(), errors: [], clean: 0, tab: "marked", t0: 0, timer: null };
+// ---------- état ----------
+const state = {
+  running: false, total: 0, done: 0, t0: 0, timer: null,
+  files: new Map(),               // chemin -> fiche fichier
+  view: "marked", sort: { key: "sev", dir: -1 }, selected: null,
+};
 
-function splitPath(p) {
-  const i = Math.max(p.lastIndexOf("\\"), p.lastIndexOf("/"));
-  return i < 0 ? ["", p] : [p.slice(0, i), p.slice(i + 1)];
+const splitPath = (p) => { const i = Math.max(p.lastIndexOf("\\"), p.lastIndexOf("/")); return i < 0 ? ["", p] : [p.slice(0, i), p.slice(i + 1)]; };
+const fmtTime = (ms) => { const s = Math.floor(ms / 1000); return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0"); };
+const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+
+function addFile(ev) {
+  const [dir, name] = splitPath(ev.path);
+  const f = { path: ev.path, name, dir, findings: ev.findings || [], error: ev.error || "", detail: ev.detail || "" };
+  f.status = f.error ? "error" : f.findings.length ? "marked" : "clean";
+  f.sev = f.findings.length ? Math.max(...f.findings.map((x) => sev(x.label))) : -1;
+  f.labels = [...new Set(f.findings.map((x) => x.label))].sort((a, b) => sev(b) - sev(a) || a.localeCompare(b));
+  f.where = [...new Set(f.findings.map((x) => x.where))].join(", ");
+  const img = f.findings.some((x) => x.source !== "texte"), txt = f.findings.some((x) => x.source === "texte");
+  f.src = img && txt ? "texte+ocr" : img ? "ocr" : txt ? "texte" : "";
+  state.files.set(ev.path, f);
 }
 
+function counts() {
+  const c = { marked: 0, clean: 0, error: 0, all: state.files.size, bySev: [0, 0, 0, 0] };
+  state.files.forEach((f) => { c[f.status]++; if (f.status === "marked") c.bySev[f.sev]++; });
+  return c;
+}
+
+// ---------- notification ----------
 function toast(msg, isErr) {
   const t = $("toast");
-  t.textContent = msg;
+  t.replaceChildren(ico(isErr ? "alert" : "check"), el("span", null, msg));
   t.classList.toggle("err", !!isErr);
   t.classList.add("show");
   clearTimeout(toast._t);
   toast._t = setTimeout(() => t.classList.remove("show"), 3500);
 }
 
-function fmtTime(ms) {
-  const s = Math.floor(ms / 1000);
-  return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
-}
+// ---------- synthèse ----------
+function setMetric(id, v) { const n = $(id); n.textContent = v; n.classList.toggle("zero", !v); }
 
-// --- rendu
-function updateStats() {
-  $("sTotal").textContent = state.done;
-  $("sMarked").textContent = state.marked.size;
-  $("sClean").textContent = state.clean;
-  $("sErr").textContent = state.errors.length;
-  $("cMarked").textContent = state.marked.size;
-  $("cErr").textContent = state.errors.length;
-  const pct = state.total ? Math.round((state.done / state.total) * 100) : 0;
-  $("bar").style.width = (state.running && !state.total ? 0 : pct) + "%";
-  if (state.running) {
-    $("statusText").textContent = state.total
-      ? `${state.done} / ${state.total} fichiers (${pct} %)`
-      : "Recherche des fichiers…";
-  }
-  const has = state.marked.size > 0 || state.errors.length > 0;
-  $("exportCSV").disabled = !has || state.running;
-  $("exportJSON").disabled = !has || state.running;
-}
+function updateSummary() {
+  const c = counts();
+  setMetric("mDone", state.done);
+  $("mTotal").textContent = state.total ? `sur ${state.total}` : "";
+  setMetric("mMarked", c.marked);
+  setMetric("mClean", c.clean);
+  setMetric("mErr", c.error);
+  $("cMarked").textContent = c.marked; $("cErr").textContent = c.error;
+  $("cClean").textContent = c.clean; $("cAll").textContent = c.all;
 
-function refreshLabelFilter() {
-  const sel = $("labelFilter"), cur = sel.value;
-  const labels = new Set();
-  state.marked.forEach((f) => f.forEach((x) => labels.add(x.label)));
-  const sorted = [...labels].sort((a, b) => sev(b) - sev(a) || a.localeCompare(b));
-  if (sorted.join("|") === sel.dataset.k) return;
-  sel.dataset.k = sorted.join("|");
-  sel.replaceChildren(new Option("Tous les marquages", ""));
-  sorted.forEach((l) => sel.add(new Option(l, l)));
-  sel.value = sorted.includes(cur) ? cur : "";
-}
-
-function fileRow(path, finds) {
-  const [dir, name] = splitPath(path);
-  const row = document.createElement("div");
-  row.className = "row";
-  row.setAttribute("role", "listitem");
-  row.tabIndex = 0;
-
-  const labels = [...new Set(finds.map((f) => f.label))].sort((a, b) => sev(b) - sev(a));
-  const b = document.createElement("div"); b.className = "badges"; labels.forEach((l) => b.append(badge(l)));
-
-  const f = document.createElement("div"); f.style.minWidth = "0";
-  const n = document.createElement("div"); n.className = "fname"; n.textContent = name; n.title = path;
-  const d = document.createElement("div"); d.className = "fdir path"; d.textContent = dir;
-  f.append(n, d);
-
-  const w = document.createElement("div"); w.className = "where";
-  const viaImg = finds.some((x) => x.source !== "texte");
-  w.append(icon(viaImg ? "eye" : "search"));
-  const ws = document.createElement("span");
-  ws.textContent = [...new Set(finds.map((x) => x.where))].join(", ");
-  ws.title = viaImg ? "Trouvé dans une image (lecture OCR)" : "Trouvé dans le texte";
-  w.append(ws);
-
-  const a = document.createElement("div"); a.className = "actions";
-  const open = document.createElement("button"); open.className = "iconbtn"; open.title = "Ouvrir le fichier"; open.append(icon("next"));
-  open.onclick = (e) => { e.stopPropagation(); window.openFile(path); };
-  const rev = document.createElement("button"); rev.className = "iconbtn"; rev.title = "Afficher dans l'explorateur"; rev.append(icon("monitor"));
-  rev.onclick = (e) => { e.stopPropagation(); window.revealFile(path); };
-  a.append(open, rev);
-
-  const det = document.createElement("div"); det.className = "detail";
-  finds.forEach((x) => {
-    const h = document.createElement("div"); h.className = "hit";
-    const c1 = document.createElement("div"); c1.append(badge(x.label));
-    const c2 = document.createElement("div"); c2.className = "src"; c2.textContent = `${x.where} · ${x.source === "texte" ? "texte" : "image (OCR)"}`;
-    const c3 = document.createElement("div"); c3.className = "excerpt"; c3.textContent = "« " + x.excerpt + " »";
-    h.append(c1, c2, c3); det.append(h);
+  // Répartition par niveau (barre + légende chiffrée : la couleur n'est jamais seule)
+  const bar = $("distBar"), leg = $("distLegend");
+  bar.replaceChildren(); leg.replaceChildren();
+  const parts = [3, 2, 1, 0].filter((s) => c.bySev[s]);
+  parts.forEach((s) => {
+    const seg = el("span", "d" + s); seg.style.width = (c.bySev[s] / c.marked) * 100 + "%"; bar.append(seg);
   });
+  [3, 2, 1].concat(c.bySev[0] ? [0] : []).forEach((s) => {
+    const it = el("span"); const i = el("i"); i.style.background = `var(--sev${s})`;
+    it.append(i, document.createTextNode(LEVEL[s] + " "), el("b", null, String(c.bySev[s]))); leg.append(it);
+  });
+  bar.setAttribute("aria-label", parts.length ? parts.map((s) => `${LEVEL[s]} : ${c.bySev[s]}`).join(", ") : "Aucun fichier marqué");
 
-  row.append(b, f, w, a, det);
-  row.onclick = () => row.classList.toggle("open");
-  row.ondblclick = () => window.openFile(path);
-  row.onkeydown = (e) => { if (e.key === "Enter") row.classList.toggle("open"); };
-  row.dataset.sev = Math.max(...labels.map(sev));
-  return row;
+  $("exportBtn").disabled = state.running || c.marked + c.error === 0;
+  const pr = $("progress");
+  pr.classList.toggle("on", state.running);
+  pr.classList.toggle("indeterminate", state.running && !state.total);
+  $("bar").style.width = state.running && state.total ? (state.done / state.total) * 100 + "%" : "0"; // visible seulement pendant l'analyse
+  updateStatusbar();
 }
 
-function errRow(e) {
-  const [dir, name] = splitPath(e.file);
-  const row = document.createElement("div"); row.className = "row errrow"; row.setAttribute("role", "listitem");
-  const f = document.createElement("div"); f.style.minWidth = "0";
-  const n = document.createElement("div"); n.className = "fname"; n.textContent = name || e.file; n.title = e.file;
-  const d = document.createElement("div"); d.className = "fdir path"; d.textContent = dir;
-  f.append(n, d);
-  const m = document.createElement("div"); m.className = "msg"; m.textContent = e.error;
-  const a = document.createElement("div"); a.className = "actions";
-  const rev = document.createElement("button"); rev.className = "iconbtn"; rev.title = "Afficher dans l'explorateur"; rev.append(icon("monitor"));
-  rev.onclick = () => window.revealFile(e.file);
-  a.append(rev);
-  row.append(f, m, a);
-  return row;
+function updateStatusbar() {
+  const w = { eco: "¼", balanced: "½", fast: "tous les" }[settings.perf];
+  $("stWorkers").textContent = `Processeur : ${w} cœurs · priorité basse`;
+  const st = $("stState");
+  st.classList.toggle("run", state.running);
+  if (state.running) {
+    const pct = state.total ? Math.round((state.done / state.total) * 100) : 0;
+    st.textContent = state.total ? `Analyse ${state.done}/${state.total} · ${pct} %` : "Recherche des fichiers…";
+  }
 }
 
-function emptyState(title, text, ico) {
-  const e = document.createElement("div"); e.className = "empty";
-  const inner = document.createElement("div");
-  inner.append(icon(ico));
-  const s = document.createElement("strong"); s.textContent = title;
-  const t = document.createElement("div"); t.textContent = text;
-  inner.append(s, t); e.append(inner);
-  return e;
-}
-
-function matches(path, finds) {
+// ---------- tableau ----------
+function matches(f) {
+  if (state.view !== "all" && f.status !== state.view) return false;
   const q = $("filter").value.trim().toLowerCase();
+  if (q && !f.path.toLowerCase().includes(q)) return false;
   const lab = $("labelFilter").value;
-  if (q && !path.toLowerCase().includes(q)) return false;
-  if (lab && finds && !finds.some((f) => f.label === lab)) return false;
+  if (lab && !f.labels.includes(lab)) return false;
   return true;
+}
+
+function sortFiles(list) {
+  const { key, dir } = state.sort;
+  const rank = { marked: 10, error: 1, clean: 0 };
+  const val = (f) => ({
+    sev: rank[f.status] + Math.max(f.sev, 0), name: f.name.toLowerCase(),
+    labels: f.labels.join(" ") || f.error, where: f.where, src: f.src,
+  }[key]);
+  return list.sort((a, b) => {
+    const x = val(a), y = val(b);
+    const c = typeof x === "number" ? x - y : String(x).localeCompare(String(y), "fr");
+    return c * dir || a.name.localeCompare(b.name, "fr");
+  });
+}
+
+function sevCell(f) {
+  if (f.status === "error") return el("span", "sevtag err", "Erreur");
+  if (f.status === "clean") return el("span", "sevtag ok", "Aucun");
+  return el("span", "sevtag l" + f.sev, LEVEL[f.sev]);
+}
+
+function row(f) {
+  const tr = el("tr");
+  tr.dataset.path = f.path;
+  if (state.selected === f.path) tr.classList.add("selected");
+  const c1 = el("td", "c-sev"); c1.append(sevCell(f));
+  const c2 = el("td", "c-labels");
+  if (f.status === "error") c2.append(el("span", "errtext", f.error));
+  else f.labels.forEach((l) => c2.append(stamp(l)));
+  c2.title = f.status === "error" ? f.error : f.labels.join(", ");
+  const c3 = el("td", "c-name"); c3.append(el("span", "fname", f.name), el("span", "fdir", f.dir)); c3.title = f.path;
+  const c4 = el("td", "c-where", f.where); c4.title = f.where;
+  const c5 = el("td", "c-src", f.src);
+  tr.append(c1, c2, c3, c4, c5);
+  return tr;
+}
+
+function emptyState() {
+  const c = counts();
+  if (state.running && !c.all) return ["search", "Analyse en cours", "Les fichiers apparaissent ici au fur et à mesure."];
+  if (!c.all) return ["shield", "Aucune analyse", "Indiquez une cible (dossier ou fichier), puis lancez l'analyse."];
+  if ($("filter").value || $("labelFilter").value) return ["search", "Aucun résultat", "Aucun fichier ne correspond aux filtres."];
+  return {
+    marked: ["check", "Aucun fichier marqué", state.running ? "Aucun marquage pour l'instant." : "Aucun document analysé ne porte de mention de classification."],
+    error: ["check", "Aucune erreur", "Tous les fichiers ont pu être lus."],
+    clean: ["info", "Aucun fichier sans marquage", ""],
+    all: ["search", "Aucun fichier", ""],
+  }[state.view];
 }
 
 let renderQueued = false;
@@ -183,117 +221,168 @@ function render() {
   renderQueued = true;
   requestAnimationFrame(() => {
     renderQueued = false;
-    const list = $("list");
-    const open = new Set([...list.querySelectorAll(".row.open .fname")].map((n) => n.title));
+    const list = sortFiles([...state.files.values()].filter(matches));
     const frag = document.createDocumentFragment();
-    if (state.tab === "marked") {
-      const entries = [...state.marked.entries()].filter(([p, f]) => matches(p, f));
-      entries.sort((a, b) => Math.max(...b[1].map((x) => sev(x.label))) - Math.max(...a[1].map((x) => sev(x.label))) || a[0].localeCompare(b[0]));
-      entries.slice(0, 2000).forEach(([p, f]) => { const r = fileRow(p, f); if (open.has(p)) r.classList.add("open"); frag.append(r); });
-      if (!entries.length) {
-        frag.append(state.done && !state.running
-          ? emptyState("Aucun marquage trouvé", "Aucun fichier analysé ne porte de mention de classification.", "success")
-          : emptyState("Aucun résultat pour l'instant", "Les fichiers marqués apparaîtront ici au fil de l'analyse.", "shield-check"));
-      }
-    } else {
-      const errs = state.errors.filter((e) => matches(e.file, null));
-      errs.slice(0, 2000).forEach((e) => frag.append(errRow(e)));
-      if (!errs.length) frag.append(emptyState("Aucune erreur", "Tous les fichiers ont pu être lus.", "success"));
+    list.slice(0, 3000).forEach((f) => frag.append(row(f)));
+    $("rows").replaceChildren(frag);
+    const e = $("empty");
+    if (list.length) e.hidden = true;
+    else {
+      const [g, t, m] = emptyState();
+      const box = el("div"); box.append(ico(g), el("strong", null, t), el("div", null, m));
+      e.replaceChildren(box); e.hidden = false;
     }
-    list.replaceChildren(frag);
+    document.querySelectorAll(".grid th").forEach((th) => {
+      if (th.dataset.sort === state.sort.key) th.setAttribute("aria-sort", state.sort.dir > 0 ? "ascending" : "descending");
+      else th.removeAttribute("aria-sort");
+    });
   });
 }
 
-// --- événements venant de Go
-window.drf = {
-  init(info) {
-    $("version").textContent = "DRFinder " + info.version;
-    if (info.path) $("path").value = info.path;
-    applyTheme();
-    render();
-  },
-  ocr(ok, msg) {
-    const pill = $("ocrPill");
-    pill.classList.toggle("ok", ok);
-    pill.classList.toggle("ko", !ok);
-    $("ocrText").textContent = ok ? "Lecture d'images : prête" : "Lecture d'images : indisponible";
-    pill.title = ok ? "Moteur OCR de Windows" : msg;
-  },
-  events(list) {
-    let changedLabels = false;
-    for (const ev of list) {
-      if (ev.type === "total") {
-        state.total = ev.n;
-        $("progress").classList.remove("indeterminate");
-      } else if (ev.type === "result") {
-        state.done++;
-        $("current").textContent = ev.path;
-        if (ev.error) state.errors.push({ file: ev.path, error: ev.error });
-        else if (ev.findings && ev.findings.length) { state.marked.set(ev.path, ev.findings); changedLabels = true; }
-        else state.clean++;
-      } else if (ev.type === "done") {
-        finish(ev);
-      } else if (ev.type === "ocr") {
-        drf.ocr(ev.ok, ev.msg);
-      } else if (ev.type === "toast") {
-        toast(ev.msg, ev.err);
-      } else if (ev.type === "picked" && ev.path) {
-        $("path").value = ev.path;
-        $("path").focus();
-      }
-    }
-    if (changedLabels) refreshLabelFilter();
-    updateStats();
-    render();
-  },
-};
+function refreshLabelFilter() {
+  const sel = $("labelFilter"), cur = sel.value;
+  const labels = new Set();
+  state.files.forEach((f) => f.labels.forEach((l) => labels.add(l)));
+  const sorted = [...labels].sort((a, b) => sev(b) - sev(a) || a.localeCompare(b));
+  if (sorted.join("|") === sel.dataset.k) return;
+  sel.dataset.k = sorted.join("|");
+  sel.replaceChildren(new Option("Tous les marquages", ""));
+  sorted.forEach((l) => sel.add(new Option(l, l)));
+  sel.value = sorted.includes(cur) ? cur : "";
+}
 
-// Relève les événements du programme : souvent pendant une analyse, rarement sinon.
+// ---------- détail ----------
+function copyText(t) {
+  const ta = el("textarea"); ta.value = t; ta.style.position = "fixed"; ta.style.opacity = "0";
+  document.body.append(ta); ta.select();
+  let ok = false; try { ok = document.execCommand("copy"); } catch (e) { /* ignoré */ }
+  ta.remove();
+  toast(ok ? "Chemin copié dans le presse-papiers" : "Copie impossible", !ok);
+}
+
+function excerptNode(text, label) {
+  const p = el("div", "excerpt selectable");
+  const words = label.toLowerCase().split(/[\s/]+/).filter(Boolean);
+  text.split(/(\s+)/).forEach((tok) => {
+    const bare = tok.toLowerCase().replace(/[^a-z0-9]/g, "");
+    if (bare && words.includes(bare)) p.append(el("mark", null, tok));
+    else p.append(document.createTextNode(tok));
+  });
+  return p;
+}
+
+function btn(icon, label, cls, onClick, title) {
+  const b = el("button", "btn " + (cls || ""));
+  b.append(ico(icon));
+  if (label) b.append(document.createTextNode(label)); else b.setAttribute("aria-label", title);
+  if (title) b.title = title;
+  b.onclick = onClick;
+  return b;
+}
+
+function renderDetails() {
+  const d = $("details");
+  const f = state.selected && state.files.get(state.selected);
+  if (!f) {
+    const ph = el("div", "d-empty"); ph.append(el("div", null, "Sélectionnez un fichier pour afficher les occurrences trouvées."));
+    d.replaceChildren(ph); return;
+  }
+  const head = el("div", "d-head");
+  const acts = el("div", "d-actions");
+  const bOpen = btn("open", "Ouvrir", "primary", () => window.openFile(f.path));
+  if (f.status === "error") bOpen.disabled = true;
+  acts.append(bOpen, btn("folder", "Explorateur", "", () => window.revealFile(f.path)),
+    btn("copy", "", "ghost icon", () => copyText(f.path), "Copier le chemin"));
+  head.append(el("div", "d-name selectable", f.name), el("div", "d-path selectable", f.dir), acts);
+
+  const parts = [head];
+  const kv = el("dl", "kv");
+  const add = (k, v) => kv.append(el("dt", null, k), el("dd", null, v));
+  add("Statut", f.status === "marked" ? `Marqué — ${LEVEL[f.sev]}` : f.status === "error" ? "Erreur de lecture" : "Aucun marquage");
+  add("Type", /\.pdf$/i.test(f.path) ? "PDF" : "Document Word");
+  if (f.findings.length) add("Détection", { texte: "texte", ocr: "lecture d'image (OCR)", "texte+ocr": "texte et image" }[f.src]);
+  parts.push(el("div", "d-sec", "Fichier"), kv);
+
+  if (f.status === "error") {
+    parts.push(el("div", "d-sec", "Erreur"));
+    const box = el("div", "d-error"); box.append(el("strong", null, f.error));
+    if (f.detail) box.append(el("code", "selectable", f.detail));
+    parts.push(box);
+  } else if (f.findings.length) {
+    parts.push(el("div", "d-sec", plural(f.findings.length, "occurrence", "occurrences")));
+    [...f.findings].sort((a, b) => sev(b.label) - sev(a.label)).forEach((x) => {
+      const h = el("div", "hit"); const hh = el("div", "hit-head");
+      const s = el("span", "hit-src");
+      s.append(ico(x.source === "texte" ? "text" : "image"), el("span", null, x.where + (x.source === "texte" ? "" : " · OCR")));
+      hh.append(stamp(x.label), s);
+      h.append(hh, excerptNode(x.excerpt, x.label));
+      parts.push(h);
+    });
+  }
+  d.replaceChildren(...parts);
+}
+
+function select(path, scroll) {
+  state.selected = path;
+  document.querySelectorAll("#rows tr.selected").forEach((r) => r.classList.remove("selected"));
+  const tr = path && document.querySelector(`#rows tr[data-path="${CSS.escape(path)}"]`);
+  if (tr) { tr.classList.add("selected"); if (scroll) tr.scrollIntoView({ block: "nearest" }); }
+  renderDetails();
+}
+
+// ---------- événements du programme ----------
+function onEvents(list) {
+  let labels = false;
+  for (const ev of list) {
+    switch (ev.type) {
+      case "total": state.total = ev.n; break;
+      case "result": state.done++; addFile(ev); if (ev.findings && ev.findings.length) labels = true; break;
+      case "done": finish(ev); break;
+      case "ocr": setOCR(ev.ok, ev.msg); break;
+      case "toast": toast(ev.msg, ev.err); break;
+      case "picked": if (ev.path) { $("path").value = ev.path; $("path").focus(); } break;
+    }
+  }
+  if (labels) refreshLabelFilter();
+  updateSummary();
+  render();
+}
+
+function setOCR(ok, msg) {
+  ["ocrChip", "ocrState"].forEach((id) => { $(id).dataset.state = ok ? "ok" : "ko"; });
+  $("ocrChipText").textContent = ok ? "prêt" : "indisponible";
+  $("ocrStateText").textContent = ok ? "prêt" : "indisponible";
+  $("ocrChip").title = ok ? "OCR Windows prêt" : msg;
+  if (!ok && msg) $("ocrDesc").textContent = msg;
+}
+
 async function pump() {
   try {
     const evs = await window.poll();
-    if (evs && evs.length) drf.events(evs);
-  } catch (e) { /* programme occupé : on réessaie au tour suivant */ }
+    if (evs && evs.length) onEvents(evs);
+  } catch (e) { /* programme occupé : on réessaie */ }
   setTimeout(pump, state.running ? 150 : 400);
 }
 
+// ---------- analyse ----------
 function setRunning(r) {
   state.running = r;
   $("start").hidden = r;
   $("stop").hidden = !r;
   ["pickFile", "pickFolder", "path", "optOCR", "optAlways", "optDR"].forEach((id) => { $(id).disabled = r; });
   if (!r) $("optAlways").disabled = !$("optOCR").checked;
-  $("progress").classList.toggle("indeterminate", r && !state.total);
 }
 
-function finish(ev) {
-  clearInterval(state.timer);
-  setRunning(false);
-  $("current").textContent = "";
-  $("bar").style.width = "100%";
-  const t = fmtTime(Date.now() - state.t0);
-  $("elapsed").textContent = t;
-  if (ev.error) {
-    $("statusText").textContent = ev.cancelled ? `Analyse arrêtée — ${state.done} fichier(s) traité(s).` : "Erreur : " + ev.error;
-    if (!ev.cancelled) toast(ev.error, true);
-  } else {
-    $("statusText").textContent = `Terminé : ${state.done} fichier(s) analysé(s) en ${t}.`;
-    toast(state.marked.size ? `${state.marked.size} fichier(s) marqué(s) trouvé(s)` : "Aucun marquage trouvé", false);
-  }
-  updateStats();
-  render();
-}
-
-// --- actions
 async function start() {
   const path = $("path").value.trim().replace(/^"(.*)"$/, "$1");
-  if (!path) { toast("Indiquez un fichier ou un dossier à analyser.", true); $("path").focus(); return; }
-  Object.assign(state, { total: 0, done: 0, marked: new Map(), errors: [], clean: 0, t0: Date.now() });
+  if (!path) { toast("Indiquez une cible : dossier ou fichier.", true); $("path").focus(); return; }
+  Object.assign(state, { total: 0, done: 0, files: new Map(), selected: null, t0: Date.now() });
   $("labelFilter").dataset.k = ""; refreshLabelFilter();
   setRunning(true);
-  updateStats(); render();
   $("elapsed").textContent = "00:00";
+  clearInterval(state.timer);
   state.timer = setInterval(() => { $("elapsed").textContent = fmtTime(Date.now() - state.t0); }, 1000);
+  updateSummary(); render(); renderDetails();
   try {
     await window.startScan(path, { ocr: $("optOCR").checked, always: $("optAlways").checked, dr: $("optDR").checked, perf: settings.perf });
   } catch (e) {
@@ -301,12 +390,40 @@ async function start() {
   }
 }
 
+function finish(ev) {
+  clearInterval(state.timer);
+  setRunning(false);
+  const t = fmtTime(Date.now() - state.t0);
+  $("elapsed").textContent = t;
+  const c = counts();
+  const st = $("stState");
+  if (ev.error && !ev.cancelled) { st.textContent = "Échec : " + ev.error; toast(ev.error, true); }
+  else if (ev.cancelled) st.textContent = `Arrêtée · ${state.done} fichiers en ${t}`;
+  else {
+    st.textContent = `Terminée · ${state.done} fichiers en ${t}`;
+    toast(c.marked ? `${plural(c.marked, "fichier marqué", "fichiers marqués")} sur ${state.done}` : "Aucun marquage trouvé", false);
+  }
+  updateSummary();
+  render();
+}
+
+// ---------- navigation ----------
+function showPage(name) {
+  document.querySelectorAll(".tab").forEach((b) => {
+    if (b.dataset.page === name) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+  });
+  $("page-scan").hidden = name !== "scan";
+  $("page-settings").hidden = name !== "settings";
+}
+document.querySelectorAll(".tab").forEach((b) => { b.onclick = () => showPage(b.dataset.page); });
+
+// ---------- câblage ----------
 $("start").onclick = start;
-$("stop").onclick = () => { window.stopScan(); $("statusText").textContent = "Arrêt en cours…"; };
+$("stop").onclick = () => { window.stopScan(); $("stState").textContent = "Arrêt en cours…"; };
 $("path").onkeydown = (e) => { if (e.key === "Enter" && !state.running) start(); };
 $("pickFile").onclick = () => window.pickFile();
 $("pickFolder").onclick = () => window.pickFolder();
-// Options d'analyse : restaurées et mémorisées.
+
 $("optOCR").checked = !!settings.ocr;
 $("optAlways").checked = !!settings.always;
 $("optDR").checked = !!settings.dr;
@@ -315,39 +432,75 @@ $("optOCR").onchange = () => { $("optAlways").disabled = !$("optOCR").checked; s
 $("optAlways").onchange = () => { settings.always = $("optAlways").checked; saveSettings(); };
 $("optDR").onchange = () => { settings.dr = $("optDR").checked; saveSettings(); };
 
-// Fenêtre des paramètres : chaque choix s'applique tout de suite.
-const dlg = $("settings");
-$("openSettings").onclick = () => {
-  document.querySelector(`input[name="theme"][value="${settings.theme}"]`).checked = true;
-  document.querySelector(`input[name="perf"][value="${settings.perf}"]`).checked = true;
-  dlg.showModal();
-};
-$("closeSettings").onclick = () => dlg.close();
-$("doneSettings").onclick = () => dlg.close();
-dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); }); // clic sur le fond
-document.querySelectorAll('input[name="theme"]').forEach((r) => {
-  r.onchange = () => { settings.theme = r.value; applyTheme(); saveSettings(); };
-});
-document.querySelectorAll('input[name="perf"]').forEach((r) => {
-  r.onchange = () => { settings.perf = r.value; saveSettings(); };
-});
+$("setTheme").value = settings.theme;
+$("setPerf").value = settings.perf;
+$("setTheme").onchange = () => { settings.theme = $("setTheme").value; applyTheme(); saveSettings(); };
+$("setPerf").onchange = () => { settings.perf = $("setPerf").value; saveSettings(); };
+
 $("filter").oninput = render;
 $("labelFilter").onchange = render;
-$("exportCSV").onclick = () => window.exportReport("csv");
-$("exportJSON").onclick = () => window.exportReport("json");
-document.querySelectorAll(".tab").forEach((t) => {
+document.querySelectorAll(".seg button").forEach((t) => {
   t.onclick = () => {
-    state.tab = t.dataset.tab;
-    document.querySelectorAll(".tab").forEach((x) => x.setAttribute("aria-selected", String(x === t)));
+    state.view = t.dataset.view;
+    document.querySelectorAll(".seg button").forEach((x) => x.setAttribute("aria-selected", String(x === t)));
     render();
   };
 });
-// Désactive le menu contextuel et le zoom du navigateur (application, pas page web).
-document.addEventListener("contextmenu", (e) => { if (!e.target.closest("input")) e.preventDefault(); });
-document.addEventListener("keydown", (e) => {
-  if (e.ctrlKey && ["+", "-", "=", "0", "p", "f", "r"].includes(e.key)) e.preventDefault();
-  if (e.key === "F5") e.preventDefault();
-  if (e.ctrlKey && e.key === ",") { e.preventDefault(); $("openSettings").click(); }
+document.querySelectorAll(".grid th").forEach((th) => {
+  th.onclick = () => {
+    const k = th.dataset.sort;
+    state.sort = state.sort.key === k ? { key: k, dir: -state.sort.dir } : { key: k, dir: k === "sev" ? -1 : 1 };
+    render();
+  };
+});
+$("rows").addEventListener("click", (e) => { const tr = e.target.closest("tr"); if (tr) select(tr.dataset.path); });
+$("rows").addEventListener("dblclick", (e) => {
+  const tr = e.target.closest("tr"); const f = tr && state.files.get(tr.dataset.path);
+  if (f && f.status !== "error") window.openFile(f.path);
 });
 
-window.ready().then((info) => { drf.init(info); pump(); });
+const menu = $("exportMenu");
+const closeMenu = () => { menu.hidden = true; $("exportBtn").setAttribute("aria-expanded", "false"); };
+$("exportBtn").onclick = (e) => {
+  e.stopPropagation();
+  menu.hidden = !menu.hidden;
+  $("exportBtn").setAttribute("aria-expanded", String(!menu.hidden));
+};
+menu.querySelectorAll("button").forEach((b) => { b.onclick = () => { closeMenu(); window.exportReport(b.dataset.fmt); }; });
+document.addEventListener("click", closeMenu);
+
+document.addEventListener("keydown", (e) => {
+  const k = e.key.toLowerCase();
+  if (e.ctrlKey && ["+", "-", "=", "0", "p", "r"].includes(k)) e.preventDefault();
+  if (e.key === "F5") e.preventDefault();
+  if (e.key === "Escape") closeMenu();
+  if (e.ctrlKey && k === ",") { e.preventDefault(); showPage("settings"); return; }
+  if (e.ctrlKey && k === "f") { e.preventDefault(); showPage("scan"); $("filter").focus(); return; }
+  if ($("page-scan").hidden) return;
+  const f = state.selected && state.files.get(state.selected);
+  if (e.ctrlKey && k === "o" && f && f.status !== "error") { e.preventDefault(); window.openFile(f.path); return; }
+  if (e.ctrlKey && k === "e" && f) { e.preventDefault(); window.revealFile(f.path); return; }
+  if (e.target.matches("input, select")) return;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    const rows = [...document.querySelectorAll("#rows tr")];
+    if (!rows.length) return;
+    e.preventDefault();
+    let i = rows.findIndex((r) => r.dataset.path === state.selected);
+    i = e.key === "ArrowDown" ? Math.min(rows.length - 1, i + 1) : Math.max(0, i - 1);
+    select(rows[i].dataset.path, true);
+  }
+  if (e.key === "Enter" && f && f.status !== "error") { e.preventDefault(); window.openFile(f.path); }
+});
+document.addEventListener("contextmenu", (e) => { if (!e.target.closest("input, .selectable")) e.preventDefault(); });
+
+// ---------- démarrage ----------
+applyTheme();
+updateSummary();
+render();
+renderDetails();
+window.ready().then((info) => {
+  $("version").textContent = "v" + info.version;
+  $("about").textContent = `DRFinder ${info.version} · analyse locale des PDF et DOCX · OCR natif Windows`;
+  if (info.path) $("path").value = info.path;
+  pump();
+});

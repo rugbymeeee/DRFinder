@@ -25,7 +25,7 @@ import (
 	"drfinder/scan"
 )
 
-const version = "1.1.0"
+const version = "1.2.0"
 
 var (
 	//go:embed ui/index.html
@@ -34,8 +34,6 @@ var (
 	pageCSS string
 	//go:embed ui/app.js
 	pageJS string
-	//go:embed ui/icons.js
-	pageIcons string
 	//go:embed ui/icon.ico
 	appIcon []byte
 )
@@ -67,13 +65,13 @@ type settings struct {
 	DR     bool   `json:"dr"`
 }
 
-func defaultSettings() settings { return settings{Theme: "system", Perf: "balanced", OCR: true} }
+func defaultSettings() settings { return settings{Theme: "dark", Perf: "balanced", OCR: true} }
 
 func (s *settings) sanitize() {
 	switch s.Theme {
 	case "system", "light", "dark", "siemens":
 	default:
-		s.Theme = "system"
+		s.Theme = "dark"
 	}
 	switch s.Perf {
 	case "eco", "balanced", "fast":
@@ -207,7 +205,6 @@ func main() {
 	page := strings.NewReplacer(
 		"/*SETTINGS*/", string(stJSON),
 		"/*CSS*/", pageCSS,
-		"/*ICONS*/", pageIcons,
 		"/*APP*/", pageJS,
 	).Replace(pageHTML)
 	w.SetHtml(page)
@@ -300,7 +297,8 @@ func (a *app) startScan(path string, o scanOpts) error {
 					a.mu.Lock()
 					if r.Err != nil {
 						ev["error"] = r.Err.Error()
-						a.errs = append(a.errs, scan.FileError{File: r.Path, Error: r.Err.Error()})
+						ev["detail"] = scan.Detail(r.Err)
+						a.errs = append(a.errs, scan.FileError{File: r.Path, Error: r.Err.Error(), Detail: scan.Detail(r.Err)})
 					} else if len(r.Findings) > 0 {
 						ev["findings"] = r.Findings
 						a.findings = append(a.findings, r.Findings...)

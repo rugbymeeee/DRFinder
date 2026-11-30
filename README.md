@@ -20,9 +20,11 @@ Chaque exécutable est un fichier unique, sans installation.
 
 ## Interface Windows
 
-Les paramètres (engrenage en haut à droite, ou `Ctrl+,`) permettent de choisir :
-- **le thème** : *Selon Windows* (par défaut), *Clair*, *Sombre* ou *Siemens* (charte « Deep Blue ») ;
-- **l'utilisation du processeur** : *Économe* (¼ des cœurs), *Équilibré* (½, par défaut) ou *Rapide* (tous).
+Console d'analyse : cible et options sur une ligne, synthèse avec la répartition par niveau (Secret, Confidentiel, Restreint), tableau triable et filtrable, détail des occurrences (extrait, page ou en-tête, texte ou image), export CSV/JSON.
+
+L'onglet **Paramètres** (`Ctrl+,`) permet de choisir :
+- **le thème** : *Sombre* (par défaut), *Clair*, *Selon Windows* ou *Siemens* (charte « Deep Blue ») ;
+- **l'utilisation du processeur** : *Économe* (¼ des cœurs), *Équilibrée* (½, par défaut) ou *Maximale* (tous).
 
 Les réglages et les options d'analyse sont mémorisés dans `%LOCALAPPDATA%\DRFinder\settings.json`.
 
@@ -77,7 +79,3 @@ L'icône, le manifeste et la version de `DRFinder.exe` sont dans `cmd/drfinder-g
 - `scan/` : orchestration, partagée par la ligne de commande et l'interface ;
 - `cmd/drfinder-gui/` : interface Windows ;
 - `tools/testgen/` : générateur du jeu de test FR/EN (`python3 gen_tests.py`, puis `gen_manual.py`) et `score.py`.
-
-## Licences tierces
-
-Icônes Siemens iX et Tabler Icons sous licence MIT : voir `licenses/`.

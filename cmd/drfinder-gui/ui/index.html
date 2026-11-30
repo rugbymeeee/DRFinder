@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fr" data-theme="light">
+<html lang="fr" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -8,7 +8,7 @@
   // Réglages injectés par le programme : thème appliqué avant le premier affichage.
   window.__SETTINGS = /*SETTINGS*/;
   (function () {
-    var t = (window.__SETTINGS || {}).theme || "system";
+    var t = (window.__SETTINGS || {}).theme || "dark";
     if (t === "system") t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
     document.documentElement.dataset.theme = t;
   })();
@@ -16,126 +16,180 @@
 <style>/*CSS*/</style>
 </head>
 <body>
-<header>
+
+<!-- En-tête : produit, navigation, état des moteurs -->
+<header class="topbar">
   <div class="brand">
-    <span class="ico" data-ico="shield-check"></span>
-    <div>
-      <h1>DRFinder</h1>
-      <small>Détection des marquages de classification dans les PDF et DOCX</small>
-    </div>
+    <span class="brand-mark" data-ico="shield"></span>
+    <span class="brand-name">DRFinder</span>
+    <span class="brand-ver mono" id="version"></span>
   </div>
-  <div class="spacer"></div>
-  <span class="pill" id="ocrPill" title="Moteur de lecture des images"><span class="dot"></span><span id="ocrText">Lecture d'images : au lancement</span></span>
-  <button class="iconbtn" id="openSettings" title="Paramètres" aria-label="Paramètres"><span class="ico" data-ico="t-settings"></span></button>
+  <nav class="tabs" aria-label="Sections">
+    <button class="tab" data-page="scan" aria-current="page">Analyse</button>
+    <button class="tab" data-page="settings">Paramètres</button>
+  </nav>
+  <div class="grow"></div>
+  <span class="engine" id="ocrChip" data-state="unknown" title="Moteur de lecture des images (OCR Windows)">
+    <span class="led" aria-hidden="true"></span><span>OCR</span><span class="engine-val" id="ocrChipText">en attente</span>
+  </span>
 </header>
 
-<main>
-  <section class="panel" aria-labelledby="t-scan">
-    <h2 class="bar" id="t-scan">Analyse</h2>
-    <div class="pathrow">
-      <label class="field" for="path">
-        <span class="ico" data-ico="search"></span>
-        <input id="path" type="text" spellcheck="false" autocomplete="off"
-               placeholder="Chemin d'un fichier ou d'un dossier — ex. C:\Users\…\Documents">
+<!-- ================= Page Analyse ================= -->
+<main class="page" id="page-scan">
+
+  <!-- Barre de commande -->
+  <section class="cmdbar" aria-label="Cible de l'analyse">
+    <label class="field target" for="path">
+      <span class="field-label">Cible</span>
+      <span data-ico="folder" class="muted"></span>
+      <input id="path" class="mono" type="text" spellcheck="false" autocomplete="off"
+             placeholder="C:\chemin\vers\un\dossier ou un fichier">
+    </label>
+    <button class="btn" id="pickFolder" title="Choisir un dossier"><span data-ico="folder"></span>Dossier</button>
+    <button class="btn" id="pickFile" title="Choisir un fichier PDF ou DOCX"><span data-ico="file"></span>Fichier</button>
+    <span class="sep" aria-hidden="true"></span>
+    <div class="toggles" role="group" aria-label="Options">
+      <label class="toggle" title="Lit le texte des images : tampons, en-têtes en image, documents scannés">
+        <input type="checkbox" id="optOCR"><span class="tg"></span>Images
       </label>
-      <button class="btn btn-tertiary" id="pickFile"><span class="ico" data-ico="attach"></span>Fichier…</button>
-      <button class="btn btn-secondary" id="pickFolder"><span class="ico" data-ico="monitor"></span>Dossier…</button>
+      <label class="toggle" title="Lit aussi les images des documents où un marquage texte a déjà été trouvé (plus lent)">
+        <input type="checkbox" id="optAlways"><span class="tg"></span>Images systématiques
+      </label>
+      <label class="toggle" title="Signale aussi le sigle « DR » isolé (risque de faux positifs)">
+        <input type="checkbox" id="optDR"><span class="tg"></span>Sigle DR
+      </label>
     </div>
-    <div class="opts">
-      <label class="check" title="Lit le texte des images : tampons, en-têtes en image, documents scannés">
-        <input type="checkbox" id="optOCR" checked><span class="box"><span class="ico" data-ico="t-check"></span></span>
-        <span>Lire les images (tampons, scans)</span>
-      </label>
-      <label class="check" title="Lit aussi les images des documents où un marquage texte a déjà été trouvé (plus lent)">
-        <input type="checkbox" id="optAlways"><span class="box"><span class="ico" data-ico="t-check"></span></span>
-        <span>Lecture systématique des images</span>
-      </label>
-      <label class="check" title="Signale aussi le sigle « DR » isolé (risque de faux positifs)">
-        <input type="checkbox" id="optDR"><span class="box"><span class="ico" data-ico="t-check"></span></span>
-        <span>Sigle « DR » seul</span>
-      </label>
-      <div class="spacer"></div>
-      <button class="btn btn-stop" id="stop" hidden><span class="ico" data-ico="close"></span>Arrêter</button>
-      <button class="btn btn-primary" id="start"><span class="ico" data-ico="search"></span>Lancer l'analyse</button>
-    </div>
-    <div class="progress" id="progress"><span id="bar"></span></div>
-    <div class="status">
-      <span id="statusText">Choisissez un fichier ou un dossier, puis lancez l'analyse.</span>
-      <span class="current" id="current"></span>
-      <span class="num" id="elapsed"></span>
+    <button class="btn primary" id="start"><span data-ico="play"></span>Lancer l'analyse</button>
+    <button class="btn danger" id="stop" hidden><span data-ico="stop"></span>Arrêter</button>
+  </section>
+
+  <!-- Progression -->
+  <div class="progress" id="progress" aria-hidden="true"><span id="bar"></span></div>
+
+  <!-- Synthèse -->
+  <section class="summary" aria-label="Synthèse">
+    <div class="metric"><span class="m-label">Analysés</span><span class="m-val mono" id="mDone">0</span><span class="m-sub mono" id="mTotal"></span></div>
+    <div class="metric m-marked"><span class="m-label">Marqués</span><span class="m-val mono" id="mMarked">0</span></div>
+    <div class="metric m-clean"><span class="m-label">Sans marquage</span><span class="m-val mono" id="mClean">0</span></div>
+    <div class="metric m-err"><span class="m-label">Erreurs</span><span class="m-val mono" id="mErr">0</span></div>
+    <div class="dist">
+      <div class="dist-head"><span class="m-label">Répartition des marquages</span><span class="mono muted" id="elapsed">--:--</span></div>
+      <div class="dist-bar" id="distBar" role="img" aria-label="Aucun fichier marqué"></div>
+      <div class="dist-legend" id="distLegend"></div>
     </div>
   </section>
 
-  <section class="stats" aria-label="Synthèse">
-    <div class="stat"><div class="v" id="sTotal">0</div><div class="k">Fichiers analysés</div></div>
-    <div class="stat marked"><div class="v" id="sMarked">0</div><div class="k">Fichiers marqués</div></div>
-    <div class="stat clean"><div class="v" id="sClean">0</div><div class="k">Sans marquage</div></div>
-    <div class="stat err"><div class="v" id="sErr">0</div><div class="k">Erreurs de lecture</div></div>
-  </section>
-
-  <section class="panel results" aria-labelledby="t-res">
-    <h2 class="bar" id="t-res">Résultats</h2>
-    <div class="toolbar">
-      <div class="tabs" role="tablist">
-        <button class="tab" role="tab" aria-selected="true" data-tab="marked">Fichiers marqués<span class="count" id="cMarked">0</span></button>
-        <button class="tab" role="tab" aria-selected="false" data-tab="errors">Erreurs<span class="count" id="cErr">0</span></button>
+  <!-- Résultats -->
+  <section class="panel results" aria-label="Résultats">
+    <div class="filterbar">
+      <div class="seg" role="tablist" aria-label="Vue">
+        <button role="tab" data-view="marked" aria-selected="true">Marqués <span class="mono" id="cMarked">0</span></button>
+        <button role="tab" data-view="error" aria-selected="false">Erreurs <span class="mono" id="cErr">0</span></button>
+        <button role="tab" data-view="clean" aria-selected="false">Sans marquage <span class="mono" id="cClean">0</span></button>
+        <button role="tab" data-view="all" aria-selected="false">Tous <span class="mono" id="cAll">0</span></button>
       </div>
-      <div class="spacer"></div>
-      <label class="field" for="filter"><span class="ico" data-ico="search"></span>
-        <input id="filter" type="text" placeholder="Filtrer par nom ou dossier" spellcheck="false"></label>
-      <select id="labelFilter" aria-label="Filtrer par marquage"><option value="">Tous les marquages</option></select>
-      <button class="btn btn-tertiary btn-sm" id="exportCSV" disabled><span class="ico" data-ico="print"></span>CSV</button>
-      <button class="btn btn-tertiary btn-sm" id="exportJSON" disabled><span class="ico" data-ico="print"></span>JSON</button>
+      <div class="grow"></div>
+      <label class="field search" for="filter">
+        <span data-ico="search" class="muted"></span>
+        <input id="filter" type="search" placeholder="Filtrer par nom ou chemin" spellcheck="false">
+      </label>
+      <label class="field select" for="labelFilter">
+        <select id="labelFilter" aria-label="Filtrer par marquage"><option value="">Tous les marquages</option></select>
+        <span data-ico="chevron" class="muted"></span>
+      </label>
+      <div class="menu-wrap">
+        <button class="btn" id="exportBtn" aria-haspopup="menu" aria-expanded="false" disabled><span data-ico="download"></span>Exporter<span data-ico="chevron"></span></button>
+        <div class="menu" id="exportMenu" role="menu" hidden>
+          <button role="menuitem" data-fmt="csv">Rapport CSV <span class="muted">Excel</span></button>
+          <button role="menuitem" data-fmt="json">Rapport JSON <span class="muted">outils</span></button>
+        </div>
+      </div>
     </div>
-    <div class="list" id="list" role="list"></div>
+
+    <div class="split">
+      <div class="table-wrap" id="tableWrap">
+        <table class="grid">
+          <thead>
+            <tr>
+              <th data-sort="sev" class="c-sev" scope="col">Niveau</th>
+              <th data-sort="labels" class="c-labels" scope="col">Marquage</th>
+              <th data-sort="name" class="c-name" scope="col">Fichier</th>
+              <th data-sort="where" class="c-where" scope="col">Emplacement</th>
+              <th data-sort="src" class="c-src" scope="col">Source</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <div class="empty" id="empty"></div>
+      </div>
+      <aside class="details" id="details" aria-label="Détail du fichier" aria-live="polite"></aside>
+    </div>
   </section>
 </main>
 
-<footer>
-  <span id="version">DRFinder</span>
-  <span class="spacer"></span>
-  <span>Analyse 100 % locale : aucun fichier ne quitte ce poste.</span>
+<!-- ================= Page Paramètres ================= -->
+<main class="page settings" id="page-settings" hidden>
+  <div class="settings-col">
+    <h1>Paramètres</h1>
+
+    <h2>Affichage</h2>
+    <div class="row-set">
+      <div class="rs-text"><strong>Thème</strong><span>Sombre par défaut. « Selon Windows » suit le réglage clair/sombre du système.</span></div>
+      <label class="field select"><select id="setTheme" aria-label="Thème">
+        <option value="dark">Sombre</option>
+        <option value="light">Clair</option>
+        <option value="system">Selon Windows</option>
+        <option value="siemens">Siemens</option>
+      </select><span data-ico="chevron" class="muted"></span></label>
+    </div>
+
+    <h2>Analyse</h2>
+    <div class="row-set">
+      <div class="rs-text"><strong>Utilisation du processeur</strong><span>Nombre de fichiers traités en parallèle. DRFinder tourne toujours en priorité basse.</span></div>
+      <label class="field select"><select id="setPerf" aria-label="Utilisation du processeur">
+        <option value="eco">Économe — ¼ des cœurs</option>
+        <option value="balanced">Équilibrée — ½ des cœurs</option>
+        <option value="fast">Maximale — tous les cœurs</option>
+      </select><span data-ico="chevron" class="muted"></span></label>
+    </div>
+    <div class="row-set">
+      <div class="rs-text"><strong>Moteur de lecture des images</strong><span id="ocrDesc">OCR intégré à Windows. Vérifié à la première image rencontrée.</span></div>
+      <span class="engine" id="ocrState" data-state="unknown"><span class="led" aria-hidden="true"></span><span class="engine-val" id="ocrStateText">non vérifié</span></span>
+    </div>
+
+    <h2>Sécurité</h2>
+    <div class="row-set">
+      <div class="rs-text"><strong>Analyse locale</strong><span>Aucun fichier ni résultat ne quitte ce poste : pas de connexion réseau. Les images lues sont copiées un instant dans le dossier temporaire de Windows, puis supprimées.</span></div>
+      <span data-ico="lock" class="muted"></span>
+    </div>
+    <div class="row-set">
+      <div class="rs-text"><strong>Ouverture des fichiers</strong><span>Seuls les documents PDF et Word peuvent être ouverts depuis DRFinder, avec l'application associée de Windows.</span></div>
+      <span data-ico="shield" class="muted"></span>
+    </div>
+
+    <h2>Raccourcis</h2>
+    <div class="row-set keys">
+      <div><kbd>Entrée</kbd> lancer l'analyse</div>
+      <div><kbd>Ctrl</kbd> <kbd>F</kbd> filtrer</div>
+      <div><kbd>↑</kbd> <kbd>↓</kbd> parcourir</div>
+      <div><kbd>Ctrl</kbd> <kbd>O</kbd> ouvrir le fichier</div>
+      <div><kbd>Ctrl</kbd> <kbd>E</kbd> afficher dans l'Explorateur</div>
+      <div><kbd>Ctrl</kbd> <kbd>,</kbd> paramètres</div>
+    </div>
+
+    <p class="about mono" id="about"></p>
+  </div>
+</main>
+
+<!-- Barre d'état -->
+<footer class="statusbar">
+  <span class="st-item"><span data-ico="lock"></span>Analyse locale — aucun envoi réseau</span>
+  <span class="st-item mono" id="stWorkers"></span>
+  <div class="grow"></div>
+  <span class="st-item mono" id="stState">Prêt</span>
 </footer>
+
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-
-<dialog class="settings" id="settings" aria-labelledby="t-settings">
-  <div class="dlg-head">
-    <h2 id="t-settings">Paramètres</h2>
-    <button class="iconbtn" id="closeSettings" aria-label="Fermer"><span class="ico" data-ico="close"></span></button>
-  </div>
-  <div class="dlg-body">
-    <h3>Thème</h3>
-    <div class="choices" role="radiogroup" aria-label="Thème">
-      <label class="choice"><input type="radio" name="theme" value="system"><span class="card">
-        <span class="swatch sw-system"><i class="s-bar"></i><i class="s-btn"></i></span>
-        <span class="name">Selon Windows</span><span class="desc">Clair ou sombre, comme le système</span></span></label>
-      <label class="choice"><input type="radio" name="theme" value="light"><span class="card">
-        <span class="swatch sw-light"><i class="s-bar"></i><i class="s-btn"></i></span>
-        <span class="name">Clair</span><span class="desc">Thème générique</span></span></label>
-      <label class="choice"><input type="radio" name="theme" value="dark"><span class="card">
-        <span class="swatch sw-dark"><i class="s-bar"></i><i class="s-btn"></i></span>
-        <span class="name">Sombre</span><span class="desc">Thème générique</span></span></label>
-      <label class="choice"><input type="radio" name="theme" value="siemens"><span class="card">
-        <span class="swatch sw-siemens"><i class="s-bar"></i><i class="s-btn"></i></span>
-        <span class="name">Siemens</span><span class="desc">Charte « Deep Blue »</span></span></label>
-    </div>
-
-    <h3>Utilisation du processeur pendant l'analyse</h3>
-    <div class="choices three" role="radiogroup" aria-label="Utilisation du processeur">
-      <label class="choice"><input type="radio" name="perf" value="eco"><span class="card">
-        <span class="name">Économe</span><span class="desc">Un quart des cœurs : le poste reste parfaitement fluide</span></span></label>
-      <label class="choice"><input type="radio" name="perf" value="balanced"><span class="card">
-        <span class="name">Équilibré</span><span class="desc">La moitié des cœurs (recommandé)</span></span></label>
-      <label class="choice"><input type="radio" name="perf" value="fast"><span class="card">
-        <span class="name">Rapide</span><span class="desc">Tous les cœurs : analyse la plus courte</span></span></label>
-    </div>
-    <p class="hint">Dans tous les cas, DRFinder tourne en priorité basse : Windows lui reprend le processeur dès qu'une autre application en a besoin.</p>
-  </div>
-  <div class="dlg-foot">
-    <button class="btn btn-primary btn-sm" id="doneSettings">Terminé</button>
-  </div>
-</dialog>
-<script>/*ICONS*/</script>
 <script>/*APP*/</script>
 </body>
 </html>

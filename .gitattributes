@@ -1,0 +1,13 @@
+# Documents et binaires : jamais de conversion des fins de ligne
+# (Git pour Windows convertissait les PDF « texte » en CRLF et les abîmait).
+*.pdf  binary
+*.docx binary
+*.docm binary
+*.dotx binary
+*.png  binary
+*.ico  binary
+*.syso binary
+# Scripts Windows en CRLF, scripts Unix en LF
+*.ps1  text eol=crlf
+*.bat  text eol=crlf
+*.sh   text eol=lf

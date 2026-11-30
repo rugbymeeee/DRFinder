@@ -29,8 +29,9 @@ type Finding struct {
 
 // FileError est un fichier qui n'a pas pu être analysé.
 type FileError struct {
-	File  string `json:"file"`
-	Error string `json:"error"`
+	File   string `json:"file"`
+	Error  string `json:"error"`
+	Detail string `json:"detail,omitempty"` // message technique d'origine
 }
 
 // Result est le résultat d'un fichier.
@@ -73,7 +74,7 @@ func List(ctx context.Context, paths []string) (files []string, errs []FileError
 	for _, root := range paths {
 		info, err := os.Stat(root)
 		if err != nil {
-			errs = append(errs, FileError{root, err.Error()})
+			errs = append(errs, FileError{File: root, Error: err.Error()})
 			continue
 		}
 		if !info.IsDir() {
@@ -122,7 +123,7 @@ func Run(ctx context.Context, o Options, paths []string, h Hooks) error {
 	}
 	for _, e := range walkErrs {
 		if h.Result != nil {
-			h.Result(Result{Path: e.File, Err: fmt.Errorf("%s", e.Error)})
+			h.Result(Result{Path: e.File, Err: friendly(fmt.Errorf("%s", e.Error), e.File, -1)})
 		}
 	}
 
@@ -160,22 +161,25 @@ func Run(ctx context.Context, o Options, paths []string, h Hooks) error {
 
 func scanFile(ctx context.Context, p string, o Options, det *detect.Detector, engine *lazyOCR) (res Result) {
 	res.Path = p
+	var size int64 = -1
 	defer func() {
 		if r := recover(); r != nil {
-			res.Err = fmt.Errorf("plantage pendant l'analyse : %v", r)
+			res.Err = &ReadError{Msg: "Erreur interne pendant l'analyse de ce fichier", Detail: fmt.Sprint(r)}
 		}
+		res.Err = friendly(res.Err, p, size)
 	}()
 	info, err := os.Stat(p)
 	if err != nil {
 		res.Err = err
 		return
 	}
+	size = info.Size()
 	if info.Size() > o.MaxMB<<20 {
-		res.Err = fmt.Errorf("fichier trop gros (%d Mo), ignoré", info.Size()>>20)
+		res.Err = &ReadError{Msg: fmt.Sprintf("Fichier trop volumineux (%d Mo), ignoré", info.Size()>>20)}
 		return
 	}
 	if !Supported(p) {
-		res.Err = fmt.Errorf("format non supporté (PDF ou DOCX attendu)")
+		res.Err = &ReadError{Msg: "Format non pris en charge (PDF ou DOCX attendu)"}
 		return
 	}
 	isPDF := strings.EqualFold(filepath.Ext(p), ".pdf")

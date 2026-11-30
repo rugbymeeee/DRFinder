@@ -18,7 +18,7 @@ import (
 	"drfinder/scan"
 )
 
-const version = "1.1.0"
+const version = "1.2.0"
 
 func main() {
 	var o scan.Options
@@ -103,9 +103,14 @@ func run(o scan.Options, paths []string, jsonOut, quiet bool, csvPath string) in
 			nFiles++
 			switch {
 			case r.Err != nil:
-				errs = append(errs, scan.FileError{File: r.Path, Error: r.Err.Error()})
+				d := scan.Detail(r.Err)
+				errs = append(errs, scan.FileError{File: r.Path, Error: r.Err.Error(), Detail: d})
 				if !jsonOut {
-					fmt.Fprintf(os.Stderr, "[ERREUR] %s : %v\n", r.Path, r.Err)
+					if d != "" {
+						fmt.Fprintf(os.Stderr, "[ERREUR] %s : %v (%s)\n", r.Path, r.Err, d)
+					} else {
+						fmt.Fprintf(os.Stderr, "[ERREUR] %s : %v\n", r.Path, r.Err)
+					}
 				}
 			case len(r.Findings) > 0:
 				nMarked++
