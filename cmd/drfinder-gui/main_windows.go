@@ -100,6 +100,10 @@ func main() {
 	must(w.Bind("openFile", a.openFile))
 	must(w.Bind("revealFile", a.revealFile))
 	must(w.Bind("exportReport", a.exportReport))
+	must(w.Bind("clearResults", a.clearResults))
+	// Fichier ou dossier déposé dans la fenêtre : la page l'envoie avec ses
+	// objets File, WebView2 en donne le chemin (runtime 113+).
+	w.SetFileDropHandler(dropMessage, a.dropped)
 	must(w.Bind("saveSettings", func(s settings) error { return saveSettings(s) }))
 	must(w.Bind("setDarkTitleBar", func(dark bool) { setDarkTitleBar(h.hwnd(), dark) }))
 

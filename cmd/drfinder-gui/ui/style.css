@@ -207,7 +207,7 @@ select option { background: var(--surface); color: var(--text); }
   flex: none; display: flex; align-items: center; gap: 8px; padding: 10px;
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
 }
-.cmdbar .target { flex: 1; }
+.cmdbar .target { flex: 1; min-width: 240px; }
 .cmdbar .sep { width: 1px; height: 20px; background: var(--border-strong); margin: 0 4px; }
 .toggles { display: flex; gap: 14px; margin-right: 6px; }
 
@@ -385,6 +385,39 @@ kbd {
 }
 .toast.err { border-left-color: var(--danger); }
 .toast.show { opacity: 1; transform: none; }
+
+/* ================= glisser-déposer ================= */
+.drop-badge {
+  display: inline-grid; place-items: center; flex: none; width: 24px; height: 22px; color: var(--text-3);
+  border: 1px dashed var(--border-strong); border-radius: var(--radius); cursor: help;
+  transition: color .12s, background .12s, border-color .12s;
+}
+.drop-badge .ico { width: 14px; height: 14px; }
+/* Pendant le survol : le champ Cible et son badge s'allument */
+body.dragging .target { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+body.dragging .cmdbar { position: relative; z-index: 41; } /* le champ allumé reste au-dessus du voile */
+body.dragging .drop-badge { color: var(--on-accent); background: var(--accent); border: 1px solid var(--accent); }
+.drop-overlay {
+  position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; pointer-events: none;
+  background: color-mix(in srgb, var(--bg) 60%, transparent); outline: 2px dashed var(--accent); outline-offset: -8px;
+}
+.drop-card {
+  display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 22px 32px; color: var(--text-2);
+  background: var(--surface); border: 1px solid var(--accent); border-radius: var(--radius); box-shadow: var(--shadow);
+}
+.drop-card .ico { width: 28px; height: 28px; color: var(--accent); margin-bottom: 4px; }
+.drop-card strong { color: var(--text); font-size: 14px; }
+/* Cible choisie (dépôt, boîte de dialogue) : bref halo */
+.target.flash { animation: flash 1.2s ease-out; }
+@keyframes flash {
+  0% { border-color: var(--accent); box-shadow: 0 0 0 6px var(--accent-soft); }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+/* État vide : invitation à déposer */
+.empty.idle > div { padding: 26px 40px; border: 1.5px dashed var(--border-strong); border-radius: 8px; transition: border-color .12s, background .12s; }
+body.dragging .empty.idle > div { border-color: var(--accent); background: var(--accent-soft); }
+/* Effacer : second clic de confirmation */
+.btn.confirm { color: var(--danger); border-color: var(--danger); background: var(--danger-bg); font-weight: 600; }
 
 /* ================= défilement ================= */
 ::-webkit-scrollbar { width: 10px; height: 10px; }

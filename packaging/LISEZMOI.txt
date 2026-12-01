@@ -16,7 +16,8 @@ Niveaux signalés
 Windows 10 ou 11 (64 bits) : dossier Windows
 --------------------------------------------
   DRFinder.exe   Interface graphique : double-cliquez.
-                 Vous pouvez aussi glisser un fichier ou un dossier sur son icône.
+                 Glissez un dossier ou un fichier dans sa fenêtre (ou sur son icône) :
+                 il devient la cible. « Effacer » repart de zéro.
   drfinder.exe   Version ligne de commande, sans aucun prérequis.
                  Double-clic : le programme demande le chemin à analyser.
                  Dans un terminal : drfinder.exe "D:\Documents" --csv resultats.csv

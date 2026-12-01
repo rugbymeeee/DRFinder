@@ -20,3 +20,5 @@ require (
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	golang.org/x/crypto v0.58.0 // indirect
 )
+
+replace github.com/jchv/go-webview2 => ./third_party/go-webview2

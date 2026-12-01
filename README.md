@@ -49,7 +49,11 @@ C'est une console d'analyse :
   - **Industriel** : C3, C2, C1 ;
 - un tableau triable et filtrable liste les fichiers ;
 - un panneau détaille les occurrences : extrait, page ou en-tête, texte ou image ;
-- les résultats s'exportent en CSV ou en JSON.
+- les résultats s'exportent en CSV ou en JSON ;
+- **Effacer** remet tout à zéro (résultats, filtres, cible). Si les résultats n'ont pas été exportés, un second clic confirme ;
+- sous Windows, un dossier ou un fichier **glissé dans la fenêtre** devient la cible. Pendant le survol, le champ Cible s'allume. Cela demande un runtime WebView2 113 ou plus récent ; sinon, on peut toujours glisser l'élément sur l'icône de `DRFinder.exe`.
+
+La lecture du chemin des éléments déposés vient d'une copie modifiée de `go-webview2`, dans `third_party/go-webview2` (voir `DRFINDER.md`).
 
 L'onglet **Paramètres** (`Ctrl+,`, ou `⌘,` sur Mac) permet de choisir :
 - **le thème** : *Sombre* (par défaut), *Clair*, *Selon le système* ou *Siemens* (charte « Deep Blue ») ;

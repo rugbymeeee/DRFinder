@@ -29,6 +29,8 @@ const ICONS = {
   check: '<circle cx="8" cy="8" r="6"/><path d="M5.3 8.2l1.9 1.9 3.6-3.8"/>',
   alert: '<path d="M8 2.2l6.2 11H1.8z"/><path d="M8 6.6v3"/><path d="M8 11.4v.1"/>',
   info: '<circle cx="8" cy="8" r="6"/><path d="M8 7.3v4"/><path d="M8 5v.1"/>',
+  drop: '<path d="M8 2.5v7"/><path d="M5.2 6.8L8 9.6l2.8-2.8"/><path d="M2.5 10v3.5h11V10"/>',
+  erase: '<path d="M3 4.5h10"/><path d="M6.5 4.5V3h3v1.5"/><path d="M4.5 4.5l.7 9h5.6l.7-9"/>',
 };
 function ico(name) {
   const s = el("span", "ico");
@@ -99,6 +101,7 @@ const state = {
   running: false, total: 0, done: 0, t0: 0, timer: null,
   files: new Map(),               // chemin -> fiche fichier
   view: "marked", sort: { key: "sev", dir: -1 }, selected: null,
+  exported: false, // résultats exportés depuis la dernière analyse
 };
 
 const splitPath = (p) => { const i = Math.max(p.lastIndexOf("\\"), p.lastIndexOf("/")); return i < 0 ? ["", p] : [p.slice(0, i), p.slice(i + 1)]; };
@@ -168,6 +171,7 @@ function updateSummary() {
   bar.setAttribute("aria-label", parts.length ? parts.map((s) => `${LEVELS[s].name} : ${c.bySev[s]}`).join(", ") : "Aucun fichier marqué");
 
   $("exportBtn").disabled = state.running || c.marked + c.error === 0;
+  $("clear").hidden = state.running || c.all === 0;
   const pr = $("progress");
   pr.classList.toggle("on", state.running);
   pr.classList.toggle("indeterminate", state.running && !state.total);
@@ -235,7 +239,9 @@ function row(f) {
 function emptyState() {
   const c = counts();
   if (state.running && !c.all) return ["search", "Analyse en cours", "Les fichiers apparaissent ici au fur et à mesure."];
-  if (!c.all) return ["shield", "Aucune analyse", "Indiquez une cible (dossier ou fichier), puis lancez l'analyse."];
+  if (!c.all) return canDrop()
+    ? ["drop", "Aucune analyse", "Glissez un dossier ou un fichier dans cette fenêtre, ou utilisez Dossier / Fichier."]
+    : ["shield", "Aucune analyse", "Indiquez une cible (dossier ou fichier), puis lancez l'analyse."];
   if ($("filter").value || $("labelFilter").value) return ["search", "Aucun résultat", "Aucun fichier ne correspond aux filtres."];
   return {
     marked: ["check", "Aucun fichier marqué", state.running ? "Aucun marquage pour l'instant." : "Aucun document analysé ne porte de mention de classification."],
@@ -266,6 +272,7 @@ function render() {
       const [g, t, m] = emptyState();
       const box = el("div"); box.append(ico(g), el("strong", null, t), el("div", null, m));
       e.replaceChildren(box); e.hidden = false;
+      e.classList.toggle("idle", !state.running && !state.files.size);
     }
     document.querySelectorAll(".grid th").forEach((th) => {
       if (th.dataset.sort === state.sort.key) th.setAttribute("aria-sort", state.sort.dir > 0 ? "ascending" : "descending");
@@ -376,7 +383,9 @@ function onEvents(list) {
       case "done": finish(ev); break;
       case "ocr": setOCR(ev.ok, ev.msg); break;
       case "toast": toast(ev.msg, ev.err); break;
-      case "picked": if (ev.path) { $("path").value = ev.path; $("path").focus(); } break;
+      case "picked": if (ev.path) setTarget(ev.path); break;
+      case "dropped": onDropped(ev); break;
+      case "exported": state.exported = true; break;
     }
   }
   if (labels) refreshLabelFilter();
@@ -412,7 +421,8 @@ function setRunning(r) {
 async function start() {
   const path = $("path").value.trim().replace(/^"(.*)"$/, "$1");
   if (!path) { toast("Indiquez une cible : dossier ou fichier.", true); $("path").focus(); return; }
-  Object.assign(state, { total: 0, done: 0, files: new Map(), selected: null, t0: Date.now() });
+  disarmClear();
+  Object.assign(state, { total: 0, done: 0, files: new Map(), selected: null, t0: Date.now(), exported: false });
   $("labelFilter").dataset.k = ""; refreshLabelFilter();
   setRunning(true);
   $("elapsed").textContent = "00:00";
@@ -457,6 +467,7 @@ document.querySelectorAll(".tab").forEach((b) => { b.onclick = () => showPage(b.
 $("start").onclick = start;
 $("stop").onclick = () => { window.stopScan(); $("stState").textContent = "Arrêt en cours…"; };
 $("path").onkeydown = (e) => { if (e.key === "Enter" && !state.running) start(); };
+$("clear").onclick = onClear;
 $("pickFile").onclick = () => window.pickFile();
 $("pickFolder").onclick = () => window.pickFolder();
 
@@ -529,19 +540,111 @@ document.addEventListener("keydown", (e) => {
   }
   if (e.key === "Enter" && f && f.status !== "error") { e.preventDefault(); window.openFile(f.path); }
 });
-// Glisser-déposer sur la fenêtre : le navigateur intégré ouvrirait le fichier
-// à la place de l'interface (résultats perdus, et la page ouverte aurait accès
-// aux fonctions du programme). On le bloque et on indique la bonne méthode.
-["dragenter", "dragover", "drop"].forEach((type) => window.addEventListener(type, (e) => {
+// ---------- glisser-déposer ----------
+// Sous Windows, un dossier ou un fichier déposé dans la fenêtre devient la
+// cible : la page envoie les objets File au programme, qui en lit le chemin
+// (WebView2 113+). Sans cela, le navigateur intégré ouvrirait l'élément à la
+// place de l'interface ; le dépôt est donc toujours intercepté.
+const DROP_MSG = "drfinder:drop";
+const canDrop = () => platform === "windows" &&
+  !!(window.chrome && chrome.webview && typeof chrome.webview.postMessageWithAdditionalObjects === "function");
+const hasFiles = (e) => !!e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files");
+let dragTimer = null;
+function setDragging(on) {
+  document.body.classList.toggle("dragging", on);
+  $("dropOverlay").hidden = !on;
+}
+["dragenter", "dragover"].forEach((type) => window.addEventListener(type, (e) => {
   e.preventDefault();
   e.stopPropagation();
-  if (e.dataTransfer) e.dataTransfer.dropEffect = "none";
-  if (type === "drop") {
-    toast(platform === "windows"
-      ? "Glissez le fichier ou le dossier sur l'icône de DRFinder.exe, ou utilisez Dossier / Fichier."
-      : "Utilisez les boutons Dossier / Fichier, ou collez le chemin dans le champ Cible.", true);
+  if (!e.dataTransfer) return;
+  // « copy » : le dépôt a lieu et l'on peut expliquer un refus ; « none » le bloquerait sans message.
+  e.dataTransfer.dropEffect = hasFiles(e) ? "copy" : "none";
+  if (hasFiles(e) && canDrop() && !state.running) {
+    setDragging(true);
+    clearTimeout(dragTimer); // dragover se répète tant que l'élément survole la fenêtre
+    dragTimer = setTimeout(() => setDragging(false), 250);
   }
 }, true));
+window.addEventListener("drop", (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  clearTimeout(dragTimer);
+  setDragging(false);
+  if (!hasFiles(e)) return;
+  if (state.running) { toast("Analyse en cours : arrêtez-la ou attendez la fin avant de changer de cible.", true); return; }
+  if (!canDrop()) {
+    toast(platform === "windows"
+      ? "Glisser-déposer indisponible (composant WebView2 trop ancien) : glissez sur l'icône de DRFinder.exe, ou utilisez Dossier / Fichier."
+      : "Utilisez les boutons Dossier / Fichier, ou collez le chemin dans le champ Cible.", true);
+    return;
+  }
+  const files = Array.from(e.dataTransfer.files || []);
+  if (!files.length) { toast("Élément non reconnu : utilisez Dossier / Fichier.", true); return; }
+  chrome.webview.postMessageWithAdditionalObjects(DROP_MSG, files);
+}, true);
+
+function setTarget(p) {
+  $("path").value = p;
+  const t = document.querySelector(".target");
+  t.classList.remove("flash");
+  void t.offsetWidth; // relance l'animation
+  t.classList.add("flash");
+  $("path").focus();
+}
+
+function onDropped(ev) {
+  const items = ev.items || [];
+  const pick = items.find((x) => x.ok);
+  if (!pick) {
+    toast(items.length
+      ? "Seuls les dossiers et les fichiers PDF ou Word peuvent être analysés."
+      : "Emplacement de l'élément déposé illisible : utilisez Dossier / Fichier.", true);
+    return;
+  }
+  setTarget(pick.path);
+  const name = splitPath(pick.path)[1] || pick.path;
+  if (ev.total > 1) {
+    toast(`${ev.total} éléments déposés : seul « ${name} » est retenu. Pour tout analyser, déposez leur dossier.`);
+  } else {
+    toast(`Cible : ${name} ${pick.dir ? "(dossier)" : ""} — lancez l'analyse avec Entrée.`);
+  }
+}
+
+// ---------- effacer ----------
+// Repart de zéro : résultats, filtres et cible. Si des résultats n'ont pas été
+// exportés, un second clic (dans les 4 s) confirme l'effacement.
+let clearArmed = null;
+function disarmClear() {
+  clearTimeout(clearArmed);
+  clearArmed = null;
+  $("clear").classList.remove("confirm");
+  $("clearText").textContent = "Effacer";
+}
+function onClear() {
+  if (state.running) return;
+  const c = counts();
+  if (c.marked + c.error > 0 && !state.exported && !clearArmed) {
+    $("clear").classList.add("confirm");
+    $("clearText").textContent = "Confirmer l'effacement";
+    clearArmed = setTimeout(disarmClear, 4000);
+    return;
+  }
+  disarmClear();
+  if (window.clearResults) window.clearResults().catch(() => {});
+  clearInterval(state.timer);
+  Object.assign(state, { total: 0, done: 0, files: new Map(), selected: null, t0: 0, exported: false });
+  labelInfo.clear();
+  $("labelFilter").dataset.k = ""; refreshLabelFilter();
+  $("filter").value = "";
+  $("path").value = "";
+  $("elapsed").textContent = "--:--";
+  $("stState").textContent = "Prêt";
+  updateSummary(); render(); renderDetails();
+  $("path").focus();
+  toast("Résultats effacés : prêt pour une nouvelle analyse.");
+}
+
 document.addEventListener("contextmenu", (e) => { if (!e.target.closest("input, .selectable")) e.preventDefault(); });
 
 // ---------- démarrage ----------
@@ -563,6 +666,8 @@ function applyPlatform(p) {
   document.querySelectorAll("[data-reveal]").forEach((n) => { n.textContent = REVEAL[platform] || "dossier"; });
   if (platform === "darwin") document.querySelectorAll("kbd[data-mod]").forEach((n) => { n.textContent = "⌘"; });
   document.querySelectorAll("[data-only]").forEach((n) => { n.hidden = n.dataset.only !== (platform === "windows" ? "windows" : "browser"); });
+  if (!canDrop()) document.querySelectorAll(".drop-badge").forEach((n) => { n.hidden = true; });
+  render(); // texte de l'état vide selon le système
 }
 
 window.ready().then((info) => {

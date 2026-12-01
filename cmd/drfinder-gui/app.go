@@ -295,9 +295,39 @@ func (a *app) exportReport(format string) {
 			a.toast("Export impossible : "+err.Error(), true)
 			return
 		}
+		a.post(map[string]any{"type": "exported"})
 		// Le rapport cite des extraits et des chemins des documents analysés.
 		a.toast("Résultats exportés : "+p+". Ce rapport cite des extraits des documents analysés : protégez-le au même niveau.", false)
 	}()
+}
+
+// dropMessage : message envoyé par la page avec les fichiers déposés (Windows).
+const dropMessage = "drfinder:drop"
+
+// dropped reçoit les chemins déposés dans la fenêtre et indique pour chacun
+// s'il est analysable (dossier, ou fichier PDF / Word). La page choisit la cible.
+func (a *app) dropped(paths []string) {
+	items := []map[string]any{}
+	for _, p := range paths {
+		st, err := os.Stat(p)
+		if err != nil {
+			continue
+		}
+		items = append(items, map[string]any{"path": p, "dir": st.IsDir(), "ok": st.IsDir() || scan.Supported(p)})
+	}
+	a.post(map[string]any{"type": "dropped", "items": items, "total": len(paths)})
+}
+
+// clearResults oublie les résultats de la dernière analyse (bouton Effacer) :
+// un export ne peut plus les reprendre.
+func (a *app) clearResults() error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.running {
+		return errors.New("une analyse est en cours")
+	}
+	a.findings, a.errs = nil, nil
+	return nil
 }
 
 func (a *app) shutdown() {

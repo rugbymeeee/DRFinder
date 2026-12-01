@@ -256,6 +256,8 @@ func (s *server) call(name string, args []json.RawMessage) (any, error) {
 		return nil, a.startScan(p, o)
 	case "stopScan":
 		a.stopScan()
+	case "clearResults":
+		return nil, a.clearResults()
 	case "openFile", "revealFile":
 		var p string
 		if err := arg(args, 0, &p); err != nil {
@@ -290,7 +292,7 @@ func (s *server) call(name string, args []json.RawMessage) (any, error) {
 // comme des appels au serveur local. app.js est ainsi identique sous Windows.
 const shimJS = `(function () {
   var names = ["ready", "poll", "pickFile", "pickFolder", "startScan", "stopScan", "openFile",
-               "revealFile", "exportReport", "saveSettings", "setDarkTitleBar"];
+               "revealFile", "exportReport", "saveSettings", "setDarkTitleBar", "clearResults"];
   names.forEach(function (n) {
     window[n] = function () {
       var args = Array.prototype.slice.call(arguments);

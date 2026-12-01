@@ -44,6 +44,7 @@
       <span data-ico="folder" class="muted"></span>
       <input id="path" class="mono" type="text" spellcheck="false" autocomplete="off"
              placeholder="C:\chemin\vers\un\dossier ou un fichier">
+      <span class="drop-badge" data-only="windows" hidden title="Glisser-déposer : déposez un dossier ou un fichier dans la fenêtre"><span data-ico="drop"></span></span>
     </label>
     <button class="btn" id="pickFolder" title="Choisir un dossier"><span data-ico="folder"></span>Dossier</button>
     <button class="btn" id="pickFile" title="Choisir un fichier PDF ou DOCX"><span data-ico="file"></span>Fichier</button>
@@ -107,6 +108,7 @@
           <button role="menuitem" data-fmt="json">Rapport JSON <span class="muted">outils</span></button>
         </div>
       </div>
+      <button class="btn" id="clear" hidden title="Effacer les résultats et la cible, pour repartir de zéro"><span data-ico="erase"></span><span id="clearText">Effacer</span></button>
     </div>
 
     <div class="split">
@@ -204,6 +206,7 @@
       <div><kbd data-mod>Ctrl</kbd> <kbd>O</kbd> ouvrir le fichier</div>
       <div><kbd data-mod>Ctrl</kbd> <kbd>E</kbd> afficher dans le dossier</div>
       <div><kbd data-mod>Ctrl</kbd> <kbd>,</kbd> paramètres</div>
+      <div data-only="windows" hidden>Glisser un dossier ou un fichier dans la fenêtre : nouvelle cible</div>
     </div>
 
     <p class="about mono" id="about"></p>
@@ -217,6 +220,15 @@
   <div class="grow"></div>
   <span class="st-item mono" id="stState">Prêt</span>
 </footer>
+
+<!-- Zone de dépôt : s'allume quand un fichier ou un dossier survole la fenêtre -->
+<div class="drop-overlay" id="dropOverlay" hidden aria-hidden="true">
+  <div class="drop-card">
+    <span data-ico="drop"></span>
+    <strong>Relâchez pour choisir la cible</strong>
+    <span>Un dossier, ou un fichier PDF ou Word</span>
+  </div>
+</div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script>/*APP*/</script>

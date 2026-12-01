@@ -13,3 +13,4 @@
 *.sh   text eol=lf
 *.command text eol=lf
 packaging/mac/drfinder text eol=lf
+*.dll  binary
