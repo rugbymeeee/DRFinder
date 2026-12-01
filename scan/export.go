@@ -16,9 +16,13 @@ func WriteCSV(path string, all []Finding) error {
 	f.WriteString("\xEF\xBB\xBF")
 	w := csv.NewWriter(f)
 	w.Comma = ';'
-	w.Write([]string{"fichier", "marquage", "emplacement", "source", "extrait"})
+	w.Write([]string{"fichier", "niveau", "marquage", "ancienne mention", "emplacement", "source", "extrait"})
 	for _, x := range all {
-		w.Write([]string{x.File, x.Label, x.Where, x.Source, x.Excerpt})
+		old := ""
+		if x.Legacy {
+			old = "oui"
+		}
+		w.Write([]string{x.File, x.Level, x.Label, old, x.Where, x.Source, x.Excerpt})
 	}
 	w.Flush()
 	return w.Error()

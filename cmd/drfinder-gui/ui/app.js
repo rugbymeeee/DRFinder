@@ -1,5 +1,7 @@
 // Interface DRFinder. Les fonctions Go (ready, poll, startScan, pickFile...) sont
-// injectées par WebView2. La page relève elle-même les événements du programme (poll).
+// injectées par WebView2 sous Windows, ou par une petite cale (fetch vers le
+// serveur local 127.0.0.1) sous macOS et Linux. La page relève elle-même les
+// événements du programme (poll).
 "use strict";
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => {
@@ -43,7 +45,7 @@ document.querySelectorAll("[data-ico]").forEach((n) => {
 // ---------- réglages (enregistrés par le programme) ----------
 const THEMES = ["dark", "light", "system", "siemens"];
 const PERFS = ["eco", "balanced", "fast"];
-const settings = Object.assign({ theme: "dark", perf: "balanced", ocr: true, always: false, dr: false }, window.__SETTINGS || {});
+const settings = Object.assign({ theme: "dark", perf: "balanced", ocr: true, always: false, dr: false, indus: true }, window.__SETTINGS || {});
 if (!THEMES.includes(settings.theme)) settings.theme = "dark";
 if (!PERFS.includes(settings.perf)) settings.perf = "balanced";
 const darkQuery = matchMedia("(prefers-color-scheme: dark)");
@@ -62,15 +64,35 @@ function saveSettings() {
   updateStatusbar();
 }
 
-// ---------- niveaux de classification ----------
-const SEV = {
-  "TRES SECRET": 3, "TOP SECRET": 3, "SECRET DEFENSE": 3, "SECRET": 3,
-  "CONFIDENTIEL DEFENSE": 2, "CONFIDENTIEL": 2, "CONFIDENTIAL": 2, "NATO/UE RESTRICTED": 2,
-  "DIFFUSION RESTREINTE": 1, "RESTRICTED": 1, "DR": 1, "OFFICIAL SENSITIVE": 1, "FOUO": 1, "SPECIAL FRANCE": 1,
+// ---------- niveaux ----------
+// Le programme fournit pour chaque marquage son niveau (rank) : la page ne fait
+// que l'afficher. Défense nationale : Très Secret, Secret (classifications) et
+// Diffusion Restreinte (mention de protection). Industriel : C3, C2, C1.
+const LEVELS = {
+  6: { name: "Très Secret", cls: "lv-ts" },
+  5: { name: "Secret", cls: "lv-s" },
+  4: { name: "Diffusion Restreinte", cls: "lv-dr" },
+  3: { name: "C3", cls: "lv-c3" },
+  2: { name: "C2", cls: "lv-c2" },
+  1: { name: "C1", cls: "lv-c1" },
+  0: { name: "Autre", cls: "lv-o" },
 };
-const LEVEL = { 3: "Secret", 2: "Confidentiel", 1: "Restreint", 0: "Autre" };
-const sev = (l) => SEV[l] ?? 0;
-const stamp = (l) => el("span", "stamp s" + sev(l), l);
+const GROUPS = [
+  { title: "Défense nationale", ranks: [6, 5, 4] },
+  { title: "Industriel", ranks: [3, 2, 1] },
+];
+const labelInfo = new Map(); // libellé -> { rank, legacy }
+const rankOf = (l) => (labelInfo.get(l) || { rank: 0 }).rank;
+function stamp(l) {
+  const i = labelInfo.get(l) || { rank: 0 };
+  const s = el("span", "stamp " + LEVELS[i.rank].cls, l);
+  if (i.legacy) { s.append(el("span", "old", "ancienne")); s.title = "Mention antérieure à la réforme de 2021"; }
+  return s;
+}
+
+// ---------- système ----------
+let platform = "windows";
+const mod = (e) => e.ctrlKey || e.metaKey; // Ctrl, ou Cmd sur Mac
 
 // ---------- état ----------
 const state = {
@@ -87,8 +109,9 @@ function addFile(ev) {
   const [dir, name] = splitPath(ev.path);
   const f = { path: ev.path, name, dir, findings: ev.findings || [], error: ev.error || "", detail: ev.detail || "" };
   f.status = f.error ? "error" : f.findings.length ? "marked" : "clean";
-  f.sev = f.findings.length ? Math.max(...f.findings.map((x) => sev(x.label))) : -1;
-  f.labels = [...new Set(f.findings.map((x) => x.label))].sort((a, b) => sev(b) - sev(a) || a.localeCompare(b));
+  f.findings.forEach((x) => labelInfo.set(x.label, { rank: x.rank || 0, legacy: !!x.legacy }));
+  f.sev = f.findings.length ? Math.max(...f.findings.map((x) => x.rank || 0)) : -1;
+  f.labels = [...new Set(f.findings.map((x) => x.label))].sort((a, b) => rankOf(b) - rankOf(a) || a.localeCompare(b));
   f.where = [...new Set(f.findings.map((x) => x.where))].join(", ");
   const img = f.findings.some((x) => x.source !== "texte"), txt = f.findings.some((x) => x.source === "texte");
   f.src = img && txt ? "texte+ocr" : img ? "ocr" : txt ? "texte" : "";
@@ -96,7 +119,7 @@ function addFile(ev) {
 }
 
 function counts() {
-  const c = { marked: 0, clean: 0, error: 0, all: state.files.size, bySev: [0, 0, 0, 0] };
+  const c = { marked: 0, clean: 0, error: 0, all: state.files.size, bySev: [0, 0, 0, 0, 0, 0, 0] };
   state.files.forEach((f) => { c[f.status]++; if (f.status === "marked") c.bySev[f.sev]++; });
   return c;
 }
@@ -108,7 +131,7 @@ function toast(msg, isErr) {
   t.classList.toggle("err", !!isErr);
   t.classList.add("show");
   clearTimeout(toast._t);
-  toast._t = setTimeout(() => t.classList.remove("show"), 3500);
+  toast._t = setTimeout(() => t.classList.remove("show"), Math.min(9000, Math.max(3500, msg.length * 55)));
 }
 
 // ---------- synthèse ----------
@@ -127,15 +150,22 @@ function updateSummary() {
   // Répartition par niveau (barre + légende chiffrée : la couleur n'est jamais seule)
   const bar = $("distBar"), leg = $("distLegend");
   bar.replaceChildren(); leg.replaceChildren();
-  const parts = [3, 2, 1, 0].filter((s) => c.bySev[s]);
+  // Chaque fichier compte une fois, à son niveau le plus élevé.
+  const parts = [6, 5, 4, 3, 2, 1, 0].filter((s) => c.bySev[s]);
   parts.forEach((s) => {
-    const seg = el("span", "d" + s); seg.style.width = (c.bySev[s] / c.marked) * 100 + "%"; bar.append(seg);
+    const seg = el("span", LEVELS[s].cls); seg.style.width = (c.bySev[s] / c.marked) * 100 + "%"; bar.append(seg);
   });
-  [3, 2, 1].concat(c.bySev[0] ? [0] : []).forEach((s) => {
-    const it = el("span"); const i = el("i"); i.style.background = `var(--sev${s})`;
-    it.append(i, document.createTextNode(LEVEL[s] + " "), el("b", null, String(c.bySev[s]))); leg.append(it);
+  const item = (s) => {
+    const it = el("span", "lg-item " + LEVELS[s].cls);
+    it.append(el("i"), document.createTextNode(LEVELS[s].name + " "), el("b", null, String(c.bySev[s])));
+    return it;
+  };
+  GROUPS.forEach((g) => {
+    const grp = el("span", "lg-group"); grp.append(el("span", "lg-title", g.title));
+    g.ranks.forEach((s) => grp.append(item(s))); leg.append(grp);
   });
-  bar.setAttribute("aria-label", parts.length ? parts.map((s) => `${LEVEL[s]} : ${c.bySev[s]}`).join(", ") : "Aucun fichier marqué");
+  if (c.bySev[0]) leg.append(item(0));
+  bar.setAttribute("aria-label", parts.length ? parts.map((s) => `${LEVELS[s].name} : ${c.bySev[s]}`).join(", ") : "Aucun fichier marqué");
 
   $("exportBtn").disabled = state.running || c.marked + c.error === 0;
   const pr = $("progress");
@@ -183,7 +213,7 @@ function sortFiles(list) {
 function sevCell(f) {
   if (f.status === "error") return el("span", "sevtag err", "Erreur");
   if (f.status === "clean") return el("span", "sevtag ok", "Aucun");
-  return el("span", "sevtag l" + f.sev, LEVEL[f.sev]);
+  return el("span", "sevtag " + LEVELS[f.sev].cls, LEVELS[f.sev].name);
 }
 
 function row(f) {
@@ -215,12 +245,17 @@ function emptyState() {
   }[state.view];
 }
 
-let renderQueued = false;
+// Pendant une analyse, le tableau est redessiné au plus deux fois par seconde :
+// trier et reconstruire des milliers de lignes à chaque relevé (150 ms) ferait
+// ramer l'interface. Les compteurs, eux, restent à jour en continu.
+let renderQueued = false, lastRender = 0;
 function render() {
   if (renderQueued) return;
   renderQueued = true;
-  requestAnimationFrame(() => {
+  const wait = state.running ? Math.max(0, 500 - (performance.now() - lastRender)) : 0;
+  setTimeout(() => requestAnimationFrame(() => {
     renderQueued = false;
+    lastRender = performance.now();
     const list = sortFiles([...state.files.values()].filter(matches));
     const frag = document.createDocumentFragment();
     list.slice(0, 3000).forEach((f) => frag.append(row(f)));
@@ -236,14 +271,14 @@ function render() {
       if (th.dataset.sort === state.sort.key) th.setAttribute("aria-sort", state.sort.dir > 0 ? "ascending" : "descending");
       else th.removeAttribute("aria-sort");
     });
-  });
+  }), wait);
 }
 
 function refreshLabelFilter() {
   const sel = $("labelFilter"), cur = sel.value;
   const labels = new Set();
   state.files.forEach((f) => f.labels.forEach((l) => labels.add(l)));
-  const sorted = [...labels].sort((a, b) => sev(b) - sev(a) || a.localeCompare(b));
+  const sorted = [...labels].sort((a, b) => rankOf(b) - rankOf(a) || a.localeCompare(b));
   if (sorted.join("|") === sel.dataset.k) return;
   sel.dataset.k = sorted.join("|");
   sel.replaceChildren(new Option("Tous les marquages", ""));
@@ -291,15 +326,16 @@ function renderDetails() {
   const acts = el("div", "d-actions");
   const bOpen = btn("open", "Ouvrir", "primary", () => window.openFile(f.path));
   if (f.status === "error") bOpen.disabled = true;
-  acts.append(bOpen, btn("folder", "Explorateur", "", () => window.revealFile(f.path)),
+  acts.append(bOpen, btn("folder", REVEAL[platform] || "Dossier", "", () => window.revealFile(f.path)),
     btn("copy", "", "ghost icon", () => copyText(f.path), "Copier le chemin"));
   head.append(el("div", "d-name selectable", f.name), el("div", "d-path selectable", f.dir), acts);
 
   const parts = [head];
   const kv = el("dl", "kv");
   const add = (k, v) => kv.append(el("dt", null, k), el("dd", null, v));
-  add("Statut", f.status === "marked" ? `Marqué — ${LEVEL[f.sev]}` : f.status === "error" ? "Erreur de lecture" : "Aucun marquage");
+  add("Statut", f.status === "marked" ? `Marqué — ${LEVELS[f.sev].name}` : f.status === "error" ? "Erreur de lecture" : "Aucun marquage");
   add("Type", /\.pdf$/i.test(f.path) ? "PDF" : "Document Word");
+  if (f.findings.some((x) => x.legacy)) add("Mention", "ancienne (avant la réforme de 2021)");
   if (f.findings.length) add("Détection", { texte: "texte", ocr: "lecture d'image (OCR)", "texte+ocr": "texte et image" }[f.src]);
   parts.push(el("div", "d-sec", "Fichier"), kv);
 
@@ -310,7 +346,7 @@ function renderDetails() {
     parts.push(box);
   } else if (f.findings.length) {
     parts.push(el("div", "d-sec", plural(f.findings.length, "occurrence", "occurrences")));
-    [...f.findings].sort((a, b) => sev(b.label) - sev(a.label)).forEach((x) => {
+    [...f.findings].sort((a, b) => (b.rank || 0) - (a.rank || 0)).forEach((x) => {
       const h = el("div", "hit"); const hh = el("div", "hit-head");
       const s = el("span", "hit-src");
       s.append(ico(x.source === "texte" ? "text" : "image"), el("span", null, x.where + (x.source === "texte" ? "" : " · OCR")));
@@ -352,7 +388,7 @@ function setOCR(ok, msg) {
   ["ocrChip", "ocrState"].forEach((id) => { $(id).dataset.state = ok ? "ok" : "ko"; });
   $("ocrChipText").textContent = ok ? "prêt" : "indisponible";
   $("ocrStateText").textContent = ok ? "prêt" : "indisponible";
-  $("ocrChip").title = ok ? "OCR Windows prêt" : msg;
+  $("ocrChip").title = ok ? "Moteur de lecture des images prêt" : msg;
   if (!ok && msg) $("ocrDesc").textContent = msg;
 }
 
@@ -369,7 +405,7 @@ function setRunning(r) {
   state.running = r;
   $("start").hidden = r;
   $("stop").hidden = !r;
-  ["pickFile", "pickFolder", "path", "optOCR", "optAlways", "optDR"].forEach((id) => { $(id).disabled = r; });
+  ["pickFile", "pickFolder", "path", "optOCR", "optAlways", "optDR", "optIndus"].forEach((id) => { $(id).disabled = r; });
   if (!r) $("optAlways").disabled = !$("optOCR").checked;
 }
 
@@ -384,7 +420,7 @@ async function start() {
   state.timer = setInterval(() => { $("elapsed").textContent = fmtTime(Date.now() - state.t0); }, 1000);
   updateSummary(); render(); renderDetails();
   try {
-    await window.startScan(path, { ocr: $("optOCR").checked, always: $("optAlways").checked, dr: $("optDR").checked, perf: settings.perf });
+    await window.startScan(path, { ocr: $("optOCR").checked, always: $("optAlways").checked, dr: $("optDR").checked, indus: $("optIndus").checked, perf: settings.perf });
   } catch (e) {
     finish({ error: String(e) });
   }
@@ -427,10 +463,12 @@ $("pickFolder").onclick = () => window.pickFolder();
 $("optOCR").checked = !!settings.ocr;
 $("optAlways").checked = !!settings.always;
 $("optDR").checked = !!settings.dr;
+$("optIndus").checked = settings.indus !== false;
 $("optAlways").disabled = !settings.ocr;
 $("optOCR").onchange = () => { $("optAlways").disabled = !$("optOCR").checked; settings.ocr = $("optOCR").checked; saveSettings(); };
 $("optAlways").onchange = () => { settings.always = $("optAlways").checked; saveSettings(); };
 $("optDR").onchange = () => { settings.dr = $("optDR").checked; saveSettings(); };
+$("optIndus").onchange = () => { settings.indus = $("optIndus").checked; saveSettings(); };
 
 $("setTheme").value = settings.theme;
 $("setPerf").value = settings.perf;
@@ -471,15 +509,15 @@ document.addEventListener("click", closeMenu);
 
 document.addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
-  if (e.ctrlKey && ["+", "-", "=", "0", "p", "r"].includes(k)) e.preventDefault();
+  if (mod(e) && ["+", "-", "=", "0", "p", "r"].includes(k)) e.preventDefault();
   if (e.key === "F5") e.preventDefault();
   if (e.key === "Escape") closeMenu();
-  if (e.ctrlKey && k === ",") { e.preventDefault(); showPage("settings"); return; }
-  if (e.ctrlKey && k === "f") { e.preventDefault(); showPage("scan"); $("filter").focus(); return; }
+  if (mod(e) && k === ",") { e.preventDefault(); showPage("settings"); return; }
+  if (mod(e) && k === "f") { e.preventDefault(); showPage("scan"); $("filter").focus(); return; }
   if ($("page-scan").hidden) return;
   const f = state.selected && state.files.get(state.selected);
-  if (e.ctrlKey && k === "o" && f && f.status !== "error") { e.preventDefault(); window.openFile(f.path); return; }
-  if (e.ctrlKey && k === "e" && f) { e.preventDefault(); window.revealFile(f.path); return; }
+  if (mod(e) && k === "o" && f && f.status !== "error") { e.preventDefault(); window.openFile(f.path); return; }
+  if (mod(e) && k === "e" && f) { e.preventDefault(); window.revealFile(f.path); return; }
   if (e.target.matches("input, select")) return;
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     const rows = [...document.querySelectorAll("#rows tr")];
@@ -491,6 +529,19 @@ document.addEventListener("keydown", (e) => {
   }
   if (e.key === "Enter" && f && f.status !== "error") { e.preventDefault(); window.openFile(f.path); }
 });
+// Glisser-déposer sur la fenêtre : le navigateur intégré ouvrirait le fichier
+// à la place de l'interface (résultats perdus, et la page ouverte aurait accès
+// aux fonctions du programme). On le bloque et on indique la bonne méthode.
+["dragenter", "dragover", "drop"].forEach((type) => window.addEventListener(type, (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = "none";
+  if (type === "drop") {
+    toast(platform === "windows"
+      ? "Glissez le fichier ou le dossier sur l'icône de DRFinder.exe, ou utilisez Dossier / Fichier."
+      : "Utilisez les boutons Dossier / Fichier, ou collez le chemin dans le champ Cible.", true);
+  }
+}, true));
 document.addEventListener("contextmenu", (e) => { if (!e.target.closest("input, .selectable")) e.preventDefault(); });
 
 // ---------- démarrage ----------
@@ -498,9 +549,26 @@ applyTheme();
 updateSummary();
 render();
 renderDetails();
+// Textes propres au système (Windows, macOS ou Linux).
+const REVEAL = { windows: "Explorateur", darwin: "Finder", linux: "Dossier" };
+const OCR_NAME = { windows: "OCR intégré à Windows", darwin: "OCR intégré à macOS (Vision)", linux: "tesseract" };
+function applyPlatform(p) {
+  platform = p || "windows";
+  const os = { windows: "Windows", darwin: "macOS", linux: "Linux" }[platform] || "système";
+  $("path").placeholder = { darwin: "/Users/nom/Documents ou un fichier", linux: "/home/nom/Documents ou un fichier" }[platform] || $("path").placeholder;
+  $("ocrDesc").textContent = `${OCR_NAME[platform] || "OCR"}. Vérifié à la première image rencontrée.`;
+  $("ocrChip").title = `Moteur de lecture des images (${OCR_NAME[platform] || "OCR"})`;
+  $("setTheme").querySelector('option[value="system"]').textContent = "Selon " + os;
+  document.querySelectorAll("[data-os]").forEach((n) => { n.textContent = os; });
+  document.querySelectorAll("[data-reveal]").forEach((n) => { n.textContent = REVEAL[platform] || "dossier"; });
+  if (platform === "darwin") document.querySelectorAll("kbd[data-mod]").forEach((n) => { n.textContent = "⌘"; });
+  document.querySelectorAll("[data-only]").forEach((n) => { n.hidden = n.dataset.only !== (platform === "windows" ? "windows" : "browser"); });
+}
+
 window.ready().then((info) => {
+  applyPlatform(info.platform);
   $("version").textContent = "v" + info.version;
-  $("about").textContent = `DRFinder ${info.version} · analyse locale des PDF et DOCX · OCR natif Windows`;
+  $("about").textContent = `DRFinder ${info.version} · analyse locale des PDF et DOCX · ${OCR_NAME[platform] || "OCR"}`;
   if (info.path) $("path").value = info.path;
   pump();
 });

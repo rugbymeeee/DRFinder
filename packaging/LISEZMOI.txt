@@ -1,36 +1,75 @@
-﻿DRFinder - détection des marquages de classification (PDF, DOCX)
-=================================================================
+﻿DRFinder - détection des marquages de protection (PDF, DOCX)
+============================================================
 
-AUCUNE INSTALLATION. Copiez ce dossier sur une clé USB et lancez depuis n'importe quel PC Windows 10 ou 11 (64 bits).
+AUCUNE INSTALLATION. Copiez ce dossier sur une clé USB et lancez DRFinder depuis n'importe quel
+poste Windows, Mac ou Linux.
 
+Niveaux signalés
+----------------
+  Très Secret, Secret     classifications du secret de la défense nationale (réforme de 2021).
+                          Les anciennes mentions (Très Secret Défense, Secret Défense,
+                          Confidentiel Défense) sont signalées avec l'indication « ancienne ».
+  Diffusion Restreinte    mention de protection : ce n'est pas une classification.
+  C3, C2, C1              confidentialité industrielle. C0 (public) n'est pas signalé.
+  Autre                   CONFIDENTIEL ou CONFIDENTIAL seul, sans niveau précis.
+
+Windows 10 ou 11 (64 bits) : dossier Windows
+--------------------------------------------
   DRFinder.exe   Interface graphique : double-cliquez.
                  Vous pouvez aussi glisser un fichier ou un dossier sur son icône.
   drfinder.exe   Version ligne de commande, sans aucun prérequis.
                  Double-clic : le programme demande le chemin à analyser.
                  Dans un terminal : drfinder.exe "D:\Documents" --csv resultats.csv
 
-Prérequis sur le PC
--------------------
-- Interface (DRFinder.exe) : composant Microsoft Edge WebView2, déjà présent sur Windows 11
-  et sur Windows 10 à jour. S'il manque, DRFinder.exe propose de lancer drfinder.exe à la place.
-- Lecture des images (tampons, scans) : moteur OCR intégré à Windows. Rien à installer.
+- L'interface a besoin du composant Microsoft Edge WebView2, déjà présent sur Windows 11 et sur
+  Windows 10 à jour. S'il manque, DRFinder.exe propose de lancer drfinder.exe à la place.
+- La lecture des images (tampons, scans) utilise le moteur OCR intégré à Windows.
 - Rien d'autre : ni Go, ni .NET, ni droits administrateur.
+
+Mac (macOS 13 Ventura ou plus récent, Apple Silicon ou Intel) : dossier Mac
+---------------------------------------------------------------------------
+  DRFinder.command   Interface : double-cliquez. Une fenêtre Terminal s'ouvre et l'interface
+                     s'affiche dans votre navigateur. Fermez la fenêtre Terminal pour quitter.
+  drfinder           Ligne de commande, dans le Terminal :
+                     ./drfinder ~/Documents --csv resultats.csv
+  bin/               Les programmes eux-mêmes (Apple Silicon : arm64, Intel : intel).
+                     Les lanceurs ci-dessus choisissent automatiquement le bon.
+
+- L'interface est servie par DRFinder à une adresse locale (127.0.0.1), protégée par une clé
+  aléatoire. Elle n'est pas joignable depuis le réseau.
+- La lecture des images utilise le moteur de reconnaissance de texte intégré à macOS (Vision).
+- Si macOS refuse d'ouvrir DRFinder.command (« développeur non identifié ») : faites un clic droit
+  sur le fichier, puis Ouvrir, puis confirmez. Ou bien, dans le Terminal :
+      xattr -dr com.apple.quarantine /Volumes/NOM_DE_LA_CLE/DRFinder
+
+Linux (64 bits) : dossier Linux
+-------------------------------
+  drfinder       Ligne de commande : ./drfinder ~/Documents
+  drfinder-gui   Interface dans le navigateur (comme sur Mac).
+- La lecture des images nécessite tesseract : sudo apt install tesseract-ocr tesseract-ocr-fra
 
 Clé USB (mode portable)
 -----------------------
 Lancé depuis une clé USB, DRFinder enregistre ses réglages (thème, options) sur la clé,
-dans DRFinder.settings.json : vous les retrouvez sur tous les PC.
-Si Windows voit votre support comme un disque fixe (certains SSD USB), créez à côté de l'exe
-un fichier vide nommé DRFinder.portable pour forcer ce mode.
-WebView2 garde un petit cache (quelques Mo) dans %LOCALAPPDATA%\DRFinder du PC utilisé.
+dans DRFinder.settings.json : vous les retrouvez sur tous les postes.
+Si votre support n'est pas reconnu comme amovible (certains SSD USB sous Windows), créez à côté
+du programme un fichier vide nommé DRFinder.portable pour forcer ce mode.
+Sous Windows, WebView2 garde un petit cache (quelques Mo) dans %LOCALAPPDATA%\DRFinder.
 
 Confidentialité
 ---------------
-L'analyse est entièrement locale : aucun fichier ni résultat ne quitte le PC.
-Les images lues sont copiées un instant dans le dossier temporaire de Windows, puis supprimées.
+L'analyse est entièrement locale : aucun fichier ni résultat ne quitte le poste.
+Les images sont transmises en mémoire au moteur de lecture : aucun fragment de document
+n'est écrit sur le disque.
+Les rapports exportés (CSV, JSON) citent les chemins et des extraits des documents analysés :
+protégez-les au même niveau que ces documents.
 
-Si Windows ou l'antivirus bloque l'exécution
---------------------------------------------
-L'exécutable n'est pas signé. Sur un poste d'entreprise, une stratégie de sécurité (AppLocker,
-blocage des exécutables sur clé USB, restrictions PowerShell pour l'OCR) peut l'empêcher de
-fonctionner : demandez l'autorisation au service informatique.
+Si le système ou l'antivirus bloque l'exécution
+-----------------------------------------------
+Les programmes ne sont pas signés par un éditeur. Sur un poste d'entreprise, une stratégie de
+sécurité (AppLocker, blocage des exécutables sur clé USB, restrictions PowerShell pour l'OCR,
+Gatekeeper sur Mac) peut les empêcher de fonctionner : demandez l'autorisation au service
+informatique. Si seule la lecture des images est bloquée (PowerShell en mode restreint),
+DRFinder l'indique et analyse quand même le texte des documents.
+DRFinder refuse de démarrer si un fichier WebView2Loader.dll est posé à côté de DRFinder.exe :
+il contient sa propre copie de ce composant, une DLL déposée à côté pourrait être piégée.

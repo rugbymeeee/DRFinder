@@ -2,9 +2,7 @@ package extract
 
 import (
 	"archive/zip"
-	"bytes"
 	"encoding/xml"
-	"image"
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
@@ -14,11 +12,12 @@ import (
 	"strings"
 )
 
-// DOCX lit un fichier .docx (zip). Le texte des filigranes WordArt/VML est inclus.
-func DOCX(file string, wantImages bool) (chunks []Chunk, imgs []Image, err error) {
+// DOCX lit le texte d'un fichier .docx (zip). Le texte des filigranes WordArt/VML est inclus.
+// Les images sont lues à part (DOCXImages), seulement si le texte ne suffit pas.
+func DOCX(file string) (chunks []Chunk, err error) {
 	zr, err := zip.OpenReader(file)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	defer zr.Close()
 
@@ -38,29 +37,6 @@ func DOCX(file string, wantImages bool) (chunks []Chunk, imgs []Image, err error
 			where = "notes"
 		case name == "docProps/core.xml" || name == "docProps/custom.xml":
 			where = "propriétés"
-		case wantImages && strings.HasPrefix(name, "word/media/"):
-			if len(imgs) >= MaxImages || f.UncompressedSize64 > 50<<20 {
-				continue
-			}
-			ext := strings.ToLower(strings.TrimPrefix(path.Ext(name), "."))
-			if ext == "jpeg" {
-				ext = "jpg"
-			}
-			switch ext {
-			case "png", "jpg", "gif", "bmp", "tif", "tiff":
-			default:
-				continue // emf/wmf/svg non supportés par l'OCR
-			}
-			data, err := readZip(f)
-			if err != nil {
-				continue
-			}
-			if cfg, _, err := image.DecodeConfig(bytes.NewReader(data)); err == nil &&
-				(cfg.Width < MinImageSide || cfg.Height < MinImageSide) {
-				continue
-			}
-			imgs = append(imgs, Image{Where: "image " + path.Base(name), Ext: ext, Data: data})
-			continue
 		default:
 			continue
 		}
@@ -68,13 +44,50 @@ func DOCX(file string, wantImages bool) (chunks []Chunk, imgs []Image, err error
 		if err != nil {
 			continue
 		}
-		txt := xmlText(rc)
+		// Taille plafonnée : une « bombe zip » de quelques Ko peut annoncer des Go de texte.
+		txt := xmlText(io.LimitReader(rc, maxXMLPart))
 		rc.Close()
 		if txt != "" {
 			chunks = append(chunks, Chunk{Where: where, Text: txt})
 		}
 	}
-	return chunks, imgs, nil
+	return chunks, nil
+}
+
+// DOCXImages lit les images embarquées d'un .docx (tampons, en-têtes en image, scans).
+func DOCXImages(file string) ([]Image, error) {
+	zr, err := zip.OpenReader(file)
+	if err != nil {
+		return nil, err
+	}
+	defer zr.Close()
+	files := append([]*zip.File(nil), zr.File...)
+	sort.Slice(files, func(i, j int) bool { return files[i].Name < files[j].Name })
+	var set imageSet
+	for _, f := range files {
+		if set.full() {
+			break
+		}
+		name := f.Name
+		if !strings.HasPrefix(name, "word/media/") || f.UncompressedSize64 > maxImageFile {
+			continue
+		}
+		ext := strings.ToLower(strings.TrimPrefix(path.Ext(name), "."))
+		if ext == "jpeg" {
+			ext = "jpg"
+		}
+		switch ext {
+		case "png", "jpg", "gif", "bmp", "tif", "tiff":
+		default:
+			continue // emf/wmf/svg non supportés par l'OCR
+		}
+		data, err := readZip(f)
+		if err != nil {
+			continue
+		}
+		set.add(Image{Where: "image " + path.Base(name), Ext: ext, Data: data})
+	}
+	return set.imgs, nil
 }
 
 func readZip(f *zip.File) ([]byte, error) {
@@ -83,7 +96,7 @@ func readZip(f *zip.File) ([]byte, error) {
 		return nil, err
 	}
 	defer rc.Close()
-	return io.ReadAll(io.LimitReader(rc, 50<<20))
+	return io.ReadAll(io.LimitReader(rc, maxImageFile))
 }
 
 // xmlText concatène le texte d'un flux XML Word. Les runs (<w:t>) sont

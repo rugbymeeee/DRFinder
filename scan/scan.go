@@ -12,6 +12,8 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"drfinder/detect"
 	"drfinder/extract"
@@ -22,6 +24,9 @@ import (
 type Finding struct {
 	File    string `json:"file"`
 	Label   string `json:"label"`
+	Level   string `json:"level"`            // Très Secret, Secret, Diffusion Restreinte, C3, C2, C1, Autre
+	Rank    int    `json:"rank"`             // 6 (Très Secret) à 0 (Autre), pour trier
+	Legacy  bool   `json:"legacy,omitempty"` // mention antérieure à la réforme de 2021
 	Where   string `json:"where"`
 	Source  string `json:"source"` // texte | image/OCR
 	Excerpt string `json:"excerpt"`
@@ -46,6 +51,7 @@ type Options struct {
 	NoOCR     bool   // ne pas lire les images
 	OCRAlways bool   // lire les images même si le texte contient déjà un marquage
 	WithDR    bool   // détecter le sigle « DR » seul
+	NoIndus   bool   // ne pas détecter les niveaux industriels C1 à C3
 	Patterns  string // fichier de motifs supplémentaires
 	Workers   int    // fichiers traités en parallèle (0 = nombre de cœurs)
 	MaxMB     int64  // taille max d'un fichier (0 = 200 Mo)
@@ -100,7 +106,7 @@ func List(ctx context.Context, paths []string) (files []string, errs []FileError
 // Run analyse les chemins. Les erreurs de parcours sont renvoyées comme des
 // résultats en erreur. L'annulation de ctx arrête l'analyse entre deux fichiers.
 func Run(ctx context.Context, o Options, paths []string, h Hooks) error {
-	det, err := detect.New(o.WithDR, o.Patterns)
+	det, err := detect.New(detect.Config{WithDR: o.WithDR, NoIndustrial: o.NoIndus, Extra: o.Patterns})
 	if err != nil {
 		return fmt.Errorf("motifs : %w", err)
 	}
@@ -135,7 +141,9 @@ func Run(ctx context.Context, o Options, paths []string, h Hooks) error {
 		go func() {
 			defer wg.Done()
 			for p := range jobs {
-				results <- scanFile(ctx, p, o, det, engine)
+				if r, ok := runFile(ctx, p, o, det, engine); ok {
+					results <- r
+				}
 			}
 		}()
 	}
@@ -159,7 +167,42 @@ func Run(ctx context.Context, o Options, paths []string, h Hooks) error {
 	return ctx.Err()
 }
 
-func scanFile(ctx context.Context, p string, o Options, det *detect.Detector, engine *lazyOCR) (res Result) {
+// fileStall : un fichier dont la lecture n'avance plus pendant ce délai est
+// abandonné et signalé en erreur (analyseur bloqué par un fichier piégé ou très
+// endommagé). C'est un délai d'inactivité : un gros document qui progresse
+// (pages lues, images reconnues) n'est jamais interrompu.
+const fileStall = 3 * time.Minute
+
+var errStalled = &ReadError{Msg: "Analyse abandonnée : la lecture de ce fichier n'avance plus (fichier piégé ou très endommagé)"}
+
+// runFile analyse un fichier sous surveillance. ok=false si l'analyse a été
+// arrêtée : le résultat partiel n'est pas rapporté. Un fichier qui bloque
+// l'analyseur ne bloque ainsi ni la suite de l'analyse, ni le bouton Arrêter.
+func runFile(ctx context.Context, p string, o Options, det *detect.Detector, engine *lazyOCR) (Result, bool) {
+	fctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var last atomic.Int64
+	last.Store(time.Now().UnixNano())
+	tick := func() { last.Store(time.Now().UnixNano()) }
+	done := make(chan Result, 1)
+	go func() { done <- scanFile(fctx, p, o, det, engine, tick) }()
+	t := time.NewTicker(2 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case r := <-done:
+			return r, true
+		case <-ctx.Done():
+			return Result{}, false
+		case <-t.C:
+			if time.Since(time.Unix(0, last.Load())) > fileStall {
+				return Result{Path: p, Err: errStalled}, true
+			}
+		}
+	}
+}
+
+func scanFile(ctx context.Context, p string, o Options, det *detect.Detector, engine *lazyOCR, tick func()) (res Result) {
 	res.Path = p
 	var size int64 = -1
 	defer func() {
@@ -185,41 +228,52 @@ func scanFile(ctx context.Context, p string, o Options, det *detect.Detector, en
 	isPDF := strings.EqualFold(filepath.Ext(p), ".pdf")
 
 	var chunks []extract.Chunk
-	var imgs []extract.Image
-	wantImages := engine.usable()
 	if isPDF {
-		chunks, err = extract.PDFText(p)
+		chunks, err = extract.PDFText(p, tick)
 	} else {
-		chunks, imgs, err = extract.DOCX(p, wantImages)
+		chunks, err = extract.DOCX(p)
 	}
 	textErr := err
+	tick()
 
 	seen := map[string]bool{}
 	add := func(where, source, text string) {
-		for _, m := range det.Find(text) {
+		for _, m := range det.Find(text, markingZone(where)) {
 			key := m.Label + "|" + where
 			if seen[key] {
 				continue
 			}
 			seen[key] = true
-			res.Findings = append(res.Findings, Finding{p, m.Label, where, source, m.Excerpt})
+			res.Findings = append(res.Findings, Finding{File: p, Label: m.Label, Level: m.Level.String(), Rank: int(m.Level),
+				Legacy: m.Legacy, Where: where, Source: source, Excerpt: m.Excerpt})
 		}
 	}
 	for _, c := range chunks {
 		add(c.Where, "texte", c.Text)
 	}
 
-	if wantImages && (len(res.Findings) == 0 || o.OCRAlways) {
+	// Images : seulement si le texte ne contient aucun marquage (ou option
+	// « images systématiques »). Elles ne sont lues qu'à ce moment-là.
+	if engine.usable() && ctx.Err() == nil && (len(res.Findings) == 0 || o.OCRAlways) {
+		var imgs []extract.Image
 		if isPDF {
 			imgs, _ = extract.PDFImages(p)
+		} else {
+			imgs, _ = extract.DOCXImages(p)
 		}
+		tick()
+		fe := fileEngine{l: engine, ctx: ctx, tick: tick}
+		hit := func(t string) bool { return len(det.Find(t, false)) > 0 }
 		for _, im := range imgs {
 			if ctx.Err() != nil {
 				break
 			}
 			texts, cached := engine.cached(im.Data)
 			if !cached {
-				texts = ocrImage(engine, im, func(t string) bool { return len(det.Find(t)) > 0 })
+				texts = ocrImage(ctx, fe, im, hit)
+				if ctx.Err() != nil {
+					break // lecture interrompue : rien à mettre en cache
+				}
 				engine.store(im.Data, texts)
 			}
 			for _, txt := range texts {
@@ -233,35 +287,51 @@ func scanFile(ctx context.Context, p string, o Options, det *detect.Detector, en
 	return
 }
 
+// markingZone : emplacements où figurent normalement les marquages. Un niveau
+// industriel (C1 à C3) y est retenu même au milieu d'une ligne.
+func markingZone(where string) bool {
+	switch where {
+	case "en-tête", "pied de page", "propriétés":
+		return true
+	}
+	return false
+}
+
 // Angles essayés sur les tampons quand la lecture droite ne donne rien.
 var retryAngles = []float64{-12, 12, -16, 16, -8, 8, -20, 20, -4, 4, -24, 24}
 
 // ocrImage lit une image en plusieurs passes et s'arrête dès qu'un texte
 // contient un marquage : 1) image brute ; 2) niveaux de gris débruités et
 // agrandis ; 3) encre de couleur isolée (tampon posé sur le texte), redressée ;
-// 4) pour les petites images seulement, rotations.
-func ocrImage(engine ocr.Engine, im extract.Image, hit func(string) bool) []string {
-	txt, err := ocr.WithTempImage(engine, im.Data, im.Ext)
+// 4) pour les petites images seulement, rotations. L'image n'est décodée
+// qu'une fois ; trop grande, elle n'est lue que brute (passe 1).
+func ocrImage(ctx context.Context, engine ocr.Engine, im extract.Image, hit func(string) bool) []string {
+	txt, err := engine.Recognize(im.Data, im.Ext)
 	if err == nil && hit(txt) {
 		return []string{txt}
 	}
-	p, ok := ocr.Prepare(im.Data)
-	if !ok {
+	src, ok := ocr.Decode(im.Data)
+	if !ok || ctx.Err() != nil {
 		return []string{txt}
 	}
-	if t, err := ocr.WithTempImage(engine, ocr.PNG(p.Img), "png"); err == nil {
+	p := ocr.Prepare(src)
+	if t, err := engine.Recognize(ocr.PNG(p.Img), "png"); err == nil {
 		if hit(t) {
 			return []string{t}
 		}
 		txt += "\n" + t
 	}
-	if m, ok := ocr.StampMask(im.Data); ok {
+	if m, ok := ocr.StampMask(src); ok {
+		src = nil // l'original n'est plus utile : mémoire rendue plus tôt
 		for _, a := range append([]float64{0}, retryAngles...) {
+			if ctx.Err() != nil {
+				return []string{txt}
+			}
 			img := m
 			if a != 0 {
 				img = ocr.Rotate(m, a)
 			}
-			if t, err := ocr.WithTempImage(engine, ocr.PNG(img), "png"); err == nil && hit(t) {
+			if t, err := engine.Recognize(ocr.PNG(img), "png"); err == nil && hit(t) {
 				return []string{t}
 			}
 		}
@@ -270,13 +340,35 @@ func ocrImage(engine ocr.Engine, im extract.Image, hit func(string) bool) []stri
 		return []string{txt}
 	}
 	for _, a := range retryAngles {
-		t, err := ocr.WithTempImage(engine, ocr.PNG(ocr.Rotate(p.Img, a)), "png")
+		if ctx.Err() != nil {
+			break
+		}
+		t, err := engine.Recognize(ocr.PNG(ocr.Rotate(p.Img, a)), "png")
 		if err == nil && hit(t) {
 			return []string{t}
 		}
 	}
 	return []string{txt}
 }
+
+// fileEngine relaie le moteur partagé pour un fichier : il refuse de lire
+// après un arrêt et signale chaque lecture comme un progrès (délai par fichier).
+type fileEngine struct {
+	l    *lazyOCR
+	ctx  context.Context
+	tick func()
+}
+
+func (f fileEngine) Recognize(data []byte, ext string) (string, error) {
+	if err := f.ctx.Err(); err != nil {
+		return "", err
+	}
+	t, err := f.l.Recognize(data, ext)
+	f.tick()
+	return t, err
+}
+
+func (f fileEngine) Close() {}
 
 // lazyOCR démarre le moteur OCR au premier besoin réel (un PDF ou DOCX sans
 // image ne lance jamais PowerShell ni tesseract) et garde en cache le texte lu
@@ -299,6 +391,7 @@ const maxCachedImages = 20000
 
 func (l *lazyOCR) start() {
 	l.once.Do(func() {
+		ocr.CleanupTemp() // restes d'une session interrompue
 		l.eng, l.err = ocr.New(l.workers)
 		l.mu.Lock()
 		l.failed = l.err != nil
@@ -323,17 +416,25 @@ func (l *lazyOCR) usable() bool {
 	return !l.failed
 }
 
-func (l *lazyOCR) Recognize(p string) (string, error) {
+func (l *lazyOCR) Recognize(data []byte, ext string) (string, error) {
 	l.start()
 	if l.err != nil {
 		return "", l.err
 	}
-	return l.eng.Recognize(p)
+	return l.eng.Recognize(data, ext)
 }
 
+// Close arrête le moteur. On n'attend pas plus de 2 s : une lecture d'image
+// en cours ne doit pas retarder la fin d'une analyse arrêtée par l'utilisateur.
 func (l *lazyOCR) Close() {
-	if l.eng != nil {
-		l.eng.Close()
+	if l.eng == nil {
+		return
+	}
+	done := make(chan struct{})
+	go func() { l.eng.Close(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
 	}
 }
 

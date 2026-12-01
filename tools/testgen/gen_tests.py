@@ -164,9 +164,9 @@ def gen(lang):
     M = {  # (marquage écrit, libellé attendu)
         "fr": [("DIFFUSION RESTREINTE", "DIFFUSION RESTREINTE"), ("CONFIDENTIEL DÉFENSE", "CONFIDENTIEL DEFENSE"),
                ("SECRET DÉFENSE", "SECRET DEFENSE"), ("TRÈS SECRET", "TRES SECRET"), ("CONFIDENTIEL", "CONFIDENTIEL"),
-               ("SPÉCIAL FRANCE", "SPECIAL FRANCE"), ("NON PROTÉGÉ", "NON PROTEGE"), ("Diffusion Restreinte", "DIFFUSION RESTREINTE")],
+               ("SPÉCIAL FRANCE", "SPECIAL FRANCE"), ("C2 – Confidentiel", "C2"), ("Diffusion Restreinte", "DIFFUSION RESTREINTE")],
         "en": [("RESTRICTED", "RESTRICTED"), ("CONFIDENTIAL", "CONFIDENTIAL"), ("SECRET", "SECRET"), ("TOP SECRET", "TOP SECRET"),
-               ("NATO RESTRICTED", "NATO/UE RESTRICTED"), ("EU CONFIDENTIAL", "NATO/UE RESTRICTED"),
+               ("NATO RESTRICTED", "NATO/UE RESTRICTED"), ("EU CONFIDENTIAL", "NATO/UE CONFIDENTIAL"),
                ("OFFICIAL-SENSITIVE", "OFFICIAL SENSITIVE"), ("For Official Use Only", "FOUO")],
     }[lang]
     base = os.path.join(OUT, lang)

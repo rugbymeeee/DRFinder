@@ -13,15 +13,45 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
+// Level est le niveau d'un marquage, du moins au plus sensible. Trois familles :
+//   - confidentialité industrielle : C1, C2, C3 (C0, public, n'est pas signalé) ;
+//   - mention de protection : Diffusion Restreinte (ce n'est pas une classification) ;
+//   - classifications du secret de la défense nationale : Secret, Très Secret
+//     (réforme de 2021 ; Confidentiel Défense n'existe plus).
+type Level int
+
+const (
+	Other Level = iota // mention générique (CONFIDENTIEL seul, motif personnalisé...)
+	C1                 // confidentialité industrielle
+	C2
+	C3
+	DR         // Diffusion Restreinte et équivalents étrangers
+	Secret     // Secret (et anciennes mentions Secret Défense, Confidentiel Défense)
+	TresSecret // Très Secret
+)
+
+var levelNames = [...]string{"Autre", "C1", "C2", "C3", "Diffusion Restreinte", "Secret", "Très Secret"}
+
+func (l Level) String() string {
+	if l < 0 || int(l) >= len(levelNames) {
+		return levelNames[0]
+	}
+	return levelNames[l]
+}
+
 // Pattern associe un libellé lisible à une expression régulière appliquée au texte normalisé.
 type Pattern struct {
-	Label string
-	Re    *regexp.Regexp
+	Label  string
+	Level  Level
+	Legacy bool // mention supprimée par la réforme de 2021, encore présente dans les archives
+	Re     *regexp.Regexp
 }
 
 // Match est une occurrence trouvée.
 type Match struct {
 	Label   string
+	Level   Level
+	Legacy  bool
 	Excerpt string
 }
 
@@ -30,49 +60,80 @@ type Match struct {
 // les expressions de plusieurs mots sont insensibles à la casse ((?i)),
 // mais un mot seul (SECRET, CONFIDENTIEL...) n'est retenu qu'en MAJUSCULES,
 // comme un vrai marquage, pour éviter « le secret de la réussite ».
-var defaults = []struct{ label, re string }{
-	// Français
-	{"DIFFUSION RESTREINTE", `(?i)\bdiffusion ?restreinte\b`},
-	{"TRES SECRET", `(?i)\btres ?secret\b`},
-	{"SECRET DEFENSE", `(?i)\bsecret ?defense\b`},
-	{"CONFIDENTIEL DEFENSE", `(?i)\bconfidentiel(le)? ?defense\b`},
-	{"SPECIAL FRANCE", `(?i)\bspecial ?france\b`},
-	{"NON PROTEGE", `(?i)\bnon ?protegee?\b`},
-	{"CONFIDENTIEL", `\bCONFIDENTIEL(LE)?S?\b`},
-	// Anglais
-	{"TOP SECRET", `(?i)\btop ?secret\b`},
-	{"NATO/UE RESTRICTED", `(?i)\b(nato|otan|eu|ue) ?(restricted|confidential|secret)\b`},
-	{"OFFICIAL SENSITIVE", `(?i)\bofficial ?sensitive\b`},
-	{"FOUO", `(?i)\bfor official use only\b|\bFOUO\b`},
-	{"RESTRICTED", `\bRESTRICTED\b`},
-	{"CONFIDENTIAL", `\bCONFIDENTIAL\b`},
-	// Commun
-	{"SECRET", `\bSECRET\b`},
+var defaults = []struct {
+	label  string
+	level  Level
+	legacy bool
+	re     string
+}{
+	// Secret de la défense nationale
+	{"TRES SECRET DEFENSE", TresSecret, true, `(?i)\btres ?secret ?defense\b`},
+	{"TRES SECRET", TresSecret, false, `(?i)\btres ?secret\b`},
+	{"SECRET DEFENSE", Secret, true, `(?i)\bsecret ?defense\b`},
+	{"CONFIDENTIEL DEFENSE", Secret, true, `(?i)\bconfidentiel(le)? ?defense\b`},
+	// Mentions de protection
+	{"DIFFUSION RESTREINTE", DR, false, `(?i)\bdiffusion ?restreinte\b`},
+	{"SPECIAL FRANCE", DR, false, `(?i)\bspecial ?france\b`},
+	// Équivalents étrangers et internationaux
+	{"TOP SECRET", TresSecret, false, `(?i)\btop ?secret\b`},
+	{"NATO/UE SECRET", Secret, false, `(?i)\b(nato|otan|eu|ue) ?secret\b`},
+	{"NATO/UE CONFIDENTIAL", Secret, false, `(?i)\b(nato|otan|eu|ue) ?confidential\b`},
+	{"NATO/UE RESTRICTED", DR, false, `(?i)\b(nato|otan|eu|ue) ?restricted\b`},
+	{"OFFICIAL SENSITIVE", DR, false, `(?i)\bofficial ?sensitive\b`},
+	{"FOUO", DR, false, `(?i)\bfor official use only\b|\bFOUO\b`},
+	{"RESTRICTED", DR, false, `\bRESTRICTED\b`},
+	// Mots seuls
+	{"SECRET", Secret, false, `\bSECRET\b`},
+	{"CONFIDENTIEL", Other, false, `\bCONFIDENTIEL(LE)?S?\b`},
+	{"CONFIDENTIAL", Other, false, `\bCONFIDENTIAL\b`},
 }
 
 // Libellés courts masqués par un libellé plus précis trouvé dans le même texte.
 var shadowedBy = map[string][]string{
-	"SECRET":       {"TRES SECRET", "SECRET DEFENSE", "TOP SECRET", "NATO/UE RESTRICTED"},
-	"CONFIDENTIEL": {"CONFIDENTIEL DEFENSE"},
-	"CONFIDENTIAL": {"NATO/UE RESTRICTED"},
-	"RESTRICTED":   {"NATO/UE RESTRICTED"},
+	"SECRET":         {"TRES SECRET", "SECRET DEFENSE", "TOP SECRET", "NATO/UE SECRET", "TRES SECRET DEFENSE"},
+	"TRES SECRET":    {"TRES SECRET DEFENSE"},
+	"SECRET DEFENSE": {"TRES SECRET DEFENSE"},
+	"CONFIDENTIEL":   {"CONFIDENTIEL DEFENSE"},
+	"CONFIDENTIAL":   {"NATO/UE CONFIDENTIAL"},
+	"RESTRICTED":     {"NATO/UE RESTRICTED"},
+}
+
+// Confidentialité industrielle C1 à C3. Un « C2 » isolé est très fréquent
+// ailleurs (annexe C2, référence C1-2024, format de papier...), d'où trois règles :
+var (
+	// 1) annoncé : « Confidentialité : C2 », « Classification C3 », « Niveau C1 »
+	reIndusBefore = regexp.MustCompile(`(?i)\b(?:confidentialite|classification|niveau|mention|categorie|sensibilite)(?: (?:industrielle|de confidentialite|de protection|de sensibilite))? C([1-3])\b`)
+	// 2) qualifié : « C2 – Confidentiel », « C1 Usage interne », « C3 SECRET »
+	reIndusAfter = regexp.MustCompile(`\bC([1-3]) (?i:(?:usage |diffusion )?interne|restreint(?:e)?|confidentiel(?:le)?|secret|industriel(?:le)?|internal|restricted|confidential|strictement confidentiel)\b`)
+	// 3) seul sur sa ligne (tampon, en-tête), ou seul dans une zone de marquage
+	reIndusAlone = regexp.MustCompile(`^C([1-3])$`)
+	reIndusBare  = regexp.MustCompile(`\bC([1-3])\b`)
+)
+
+// Config règle le détecteur.
+type Config struct {
+	WithDR       bool   // signaler le sigle « DR » seul (risque de faux positifs)
+	NoIndustrial bool   // ne pas signaler les niveaux industriels C1 à C3
+	Extra        string // fichier de motifs supplémentaires (une regex par ligne, ou LIBELLE=regex)
 }
 
 // Detector contient la liste des motifs actifs.
-type Detector struct{ patterns []Pattern }
+type Detector struct {
+	patterns   []Pattern
+	industrial bool
+}
 
-// New construit un détecteur. withDR ajoute le sigle « DR » seul (risque de faux positifs).
-// extraFile (optionnel) : un motif regex par ligne, éventuellement « LIBELLE=regex ».
-func New(withDR bool, extraFile string) (*Detector, error) {
-	d := &Detector{}
+// New construit un détecteur.
+func New(c Config) (*Detector, error) {
+	d := &Detector{industrial: !c.NoIndustrial}
 	for _, p := range defaults {
-		d.patterns = append(d.patterns, Pattern{p.label, regexp.MustCompile(p.re)})
+		d.patterns = append(d.patterns, Pattern{p.label, p.level, p.legacy, regexp.MustCompile(p.re)})
 	}
-	if withDR {
-		d.patterns = append(d.patterns, Pattern{"DR", regexp.MustCompile(`\bDR\b`)})
+	if c.WithDR {
+		d.patterns = append(d.patterns, Pattern{"DR", DR, false, regexp.MustCompile(`\bDR\b`)})
 	}
-	if extraFile != "" {
-		f, err := os.Open(extraFile)
+	if c.Extra != "" {
+		f, err := os.Open(c.Extra)
 		if err != nil {
 			return nil, err
 		}
@@ -91,7 +152,7 @@ func New(withDR bool, extraFile string) (*Detector, error) {
 			if err != nil {
 				return nil, err
 			}
-			d.patterns = append(d.patterns, Pattern{strings.ToUpper(label), re})
+			d.patterns = append(d.patterns, Pattern{strings.ToUpper(label), Other, false, re})
 		}
 		if err := sc.Err(); err != nil {
 			return nil, err
@@ -130,20 +191,57 @@ func Normalize(s string) string {
 }
 
 // Find renvoie les marquages présents dans le texte (un par libellé).
-func (d *Detector) Find(text string) []Match {
+// zone indique une zone de marquage (en-tête, pied de page, propriétés) :
+// un niveau industriel C1 à C3 y est retenu même seul au milieu d'une ligne.
+func (d *Detector) Find(text string, zone bool) []Match {
 	n := Normalize(text)
 	if n == "" {
 		return nil
 	}
 	found := map[string]bool{}
 	var out []Match
+	add := func(label string, lvl Level, legacy bool, ex string) {
+		if !found[label] {
+			found[label] = true
+			out = append(out, Match{label, lvl, legacy, ex})
+		}
+	}
+
+	// Niveaux industriels. Les mots qui les qualifient (« C2 – CONFIDENTIEL »)
+	// sont réservés : ils ne comptent pas en plus comme mention générique.
+	var used [][2]int
+	if d.industrial {
+		for _, re := range []*regexp.Regexp{reIndusBefore, reIndusAfter} {
+			for _, m := range re.FindAllStringSubmatchIndex(n, -1) {
+				used = append(used, [2]int{m[0], m[1]})
+				add("C"+n[m[2]:m[3]], C1+Level(n[m[2]]-'1'), false, excerpt(n, m[0], m[1]))
+			}
+		}
+		for _, line := range strings.FieldsFunc(text, func(r rune) bool { return r == '\n' || r == '\r' }) {
+			if m := reIndusAlone.FindStringSubmatch(Normalize(line)); m != nil {
+				add("C"+m[1], C1+Level(m[1][0]-'1'), false, lineExcerpt(n, m[0]))
+			}
+		}
+		if zone {
+			for _, m := range reIndusBare.FindAllStringSubmatchIndex(n, -1) {
+				if nextToNumber(n, m[0], m[1]) {
+					continue // « réf. C1-2024 », « 2 C3 »
+				}
+				add("C"+n[m[2]:m[3]], C1+Level(n[m[2]]-'1'), false, excerpt(n, m[0], m[1]))
+			}
+		}
+	}
+
 	for _, p := range d.patterns {
-		loc := p.Re.FindStringIndex(n)
-		if loc == nil || found[p.Label] {
+		if found[p.Label] {
 			continue
 		}
-		found[p.Label] = true
-		out = append(out, Match{p.Label, excerpt(n, loc[0], loc[1])})
+		for _, loc := range p.Re.FindAllStringIndex(n, -1) {
+			if !overlaps(used, loc[0], loc[1]) {
+				add(p.Label, p.Level, p.Legacy, excerpt(n, loc[0], loc[1]))
+				break
+			}
+		}
 	}
 	// Retire « SECRET » si « TRES SECRET » a été trouvé, etc.
 	res := out[:0]
@@ -159,6 +257,36 @@ func (d *Detector) Find(text string) []Match {
 		}
 	}
 	return res
+}
+
+func overlaps(spans [][2]int, a, b int) bool {
+	for _, s := range spans {
+		if a < s[1] && b > s[0] {
+			return true
+		}
+	}
+	return false
+}
+
+// nextToNumber : le jeton s[a:b] est-il collé à un nombre (« C1 2024 », « 3 C2 ») ?
+func nextToNumber(s string, a, b int) bool {
+	isDigit := func(c byte) bool { return c >= '0' && c <= '9' }
+	return (b+1 < len(s) && s[b] == ' ' && isDigit(s[b+1])) || (a >= 2 && s[a-1] == ' ' && isDigit(s[a-2]))
+}
+
+// lineExcerpt renvoie le contexte de la première occurrence du jeton isolé.
+func lineExcerpt(n, tok string) string {
+	for i := 0; ; {
+		j := strings.Index(n[i:], tok)
+		if j < 0 {
+			return tok
+		}
+		a, b := i+j, i+j+len(tok)
+		if (a == 0 || n[a-1] == ' ') && (b == len(n) || n[b] == ' ') {
+			return excerpt(n, a, b)
+		}
+		i = b
+	}
 }
 
 func excerpt(s string, a, b int) string {

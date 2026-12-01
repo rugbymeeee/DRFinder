@@ -5,7 +5,7 @@
   "RT_MANIFEST": {
     "#1": {
       "0409": {
-        "identity": { "name": "DRFinder", "version": "1.2.0.0" },
+        "identity": { "name": "DRFinder", "version": "1.3.0.0" },
         "description": "DRFinder",
         "minimum-os": "win10",
         "execution-level": "as invoker",
@@ -27,13 +27,13 @@
   "RT_VERSION": {
     "#1": {
       "0000": {
-        "fixed": { "file_version": "1.2.0.0", "product_version": "1.2.0.0" },
+        "fixed": { "file_version": "1.3.0.0", "product_version": "1.3.0.0" },
         "info": {
           "040C": {
-            "FileDescription": "DRFinder - détection des marquages de classification",
+            "FileDescription": "DRFinder - détection des marquages de protection",
             "ProductName": "DRFinder",
-            "ProductVersion": "1.2.0",
-            "FileVersion": "1.2.0",
+            "ProductVersion": "1.3.0",
+            "FileVersion": "1.3.0",
             "OriginalFilename": "DRFinder.exe"
           }
         }

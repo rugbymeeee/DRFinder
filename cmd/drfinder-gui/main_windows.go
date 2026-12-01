@@ -1,14 +1,10 @@
 //go:build windows
 
-// DRFinder GUI : interface Windows (WebView2) aux couleurs de la charte Siemens.
+// DRFinder GUI, hôte Windows : fenêtre WebView2, dialogues natifs, icône.
 package main
 
 import (
-	"context"
 	_ "embed"
-	"encoding/json"
-	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,69 +12,14 @@ import (
 	"strings"
 	"sync"
 	"syscall"
-	"time"
 	"unsafe"
 
 	"github.com/jchv/go-webview2"
 	"golang.org/x/sys/windows"
-
-	"drfinder/scan"
 )
 
-const version = "1.2.0"
-
-var (
-	//go:embed ui/index.html
-	pageHTML string
-	//go:embed ui/style.css
-	pageCSS string
-	//go:embed ui/app.js
-	pageJS string
-	//go:embed ui/icon.ico
-	appIcon []byte
-)
-
-type app struct {
-	w webview2.WebView
-
-	mu       sync.Mutex
-	queue    []map[string]any // événements en attente, relevés par la page (poll)
-	running  bool
-	cancel   context.CancelFunc
-	findings []scan.Finding
-	errs     []scan.FileError
-}
-
-type scanOpts struct {
-	OCR    bool   `json:"ocr"`
-	Always bool   `json:"always"`
-	DR     bool   `json:"dr"`
-	Perf   string `json:"perf"`
-}
-
-// settings : réglages de l'interface, dans %LOCALAPPDATA%\DRFinder\settings.json.
-type settings struct {
-	Theme  string `json:"theme"` // system | light | dark | siemens
-	Perf   string `json:"perf"`  // eco | balanced | fast
-	OCR    bool   `json:"ocr"`
-	Always bool   `json:"always"`
-	DR     bool   `json:"dr"`
-}
-
-func defaultSettings() settings { return settings{Theme: "dark", Perf: "balanced", OCR: true} }
-
-func (s *settings) sanitize() {
-	switch s.Theme {
-	case "system", "light", "dark", "siemens":
-	default:
-		s.Theme = "dark"
-	}
-	switch s.Perf {
-	case "eco", "balanced", "fast":
-	default:
-		s.Perf = "balanced"
-	}
-}
+//go:embed ui/icon.ico
+var appIcon []byte
 
 // settingsPath : en mode portable (clé USB), les réglages restent sur la clé,
 // à côté de l'exe ; sinon dans le profil Windows de l'utilisateur.
@@ -115,47 +56,9 @@ var portable = sync.OnceValue(func() string {
 // USB que Windows présente comme des disques fixes). Sinon "".
 func portableDir() string { return portable() }
 
-func loadSettings() settings {
-	s := defaultSettings()
-	if b, err := os.ReadFile(settingsPath()); err == nil {
-		_ = json.Unmarshal(b, &s) // fichier abîmé : on garde les valeurs par défaut
-	}
-	s.sanitize()
-	return s
-}
-
-func saveSettings(s settings) error {
-	s.sanitize()
-	b, err := json.MarshalIndent(s, "", "  ")
-	if err != nil {
-		return err
-	}
-	p := settingsPath()
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		return err
-	}
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, p)
-}
-
-// workersFor traduit le réglage « utilisation du processeur » en nombre de fichiers en parallèle.
-func workersFor(perf string) int {
-	n := runtime.NumCPU()
-	switch perf {
-	case "eco":
-		return max(1, n/4)
-	case "fast":
-		return n
-	default:
-		return max(1, n/2)
-	}
-}
-
 func main() {
 	runtime.LockOSThread()
+	hardenDLLSearch()
 	setDPIAware()
 	// Priorité « inférieure à la normale » : l'analyse ne gêne pas le reste du poste.
 	windows.SetPriorityClass(windows.CurrentProcess(), windows.BELOW_NORMAL_PRIORITY_CLASS)
@@ -180,13 +83,14 @@ func main() {
 	setWindowIcon(uintptr(w.Window()), dataDir)
 	w.SetSize(int(900*scale), int(640*scale), webview2.HintMin)
 
-	a := &app{w: w}
+	h := winHost{w}
+	a := &app{h: h}
 	argPath := ""
 	if len(os.Args) > 1 { // fichier ou dossier glissé sur l'icône de l'exe
 		argPath = os.Args[1]
 	}
 	must(w.Bind("ready", func() map[string]any {
-		return map[string]any{"version": version, "path": argPath}
+		return a.readyInfo(argPath)
 	}))
 	must(w.Bind("poll", a.poll))
 	must(w.Bind("pickFile", func() { a.pick(false) }))
@@ -197,24 +101,13 @@ func main() {
 	must(w.Bind("revealFile", a.revealFile))
 	must(w.Bind("exportReport", a.exportReport))
 	must(w.Bind("saveSettings", func(s settings) error { return saveSettings(s) }))
-	must(w.Bind("setDarkTitleBar", func(dark bool) { setDarkTitleBar(a.hwnd(), dark) }))
+	must(w.Bind("setDarkTitleBar", func(dark bool) { setDarkTitleBar(h.hwnd(), dark) }))
 
 	st := loadSettings()
 	setDarkTitleBar(uintptr(w.Window()), st.Theme == "dark" || st.Theme == "siemens")
-	stJSON, _ := json.Marshal(st) // json échappe < > & : sûr dans une balise <script>
-	page := strings.NewReplacer(
-		"/*SETTINGS*/", string(stJSON),
-		"/*CSS*/", pageCSS,
-		"/*APP*/", pageJS,
-	).Replace(pageHTML)
-	w.SetHtml(page)
+	w.SetHtml(buildPage(st, ""))
 	w.Run()
-
-	a.mu.Lock()
-	if a.cancel != nil {
-		a.cancel()
-	}
-	a.mu.Unlock()
+	a.shutdown()
 }
 
 func must(err error) {
@@ -223,174 +116,79 @@ func must(err error) {
 	}
 }
 
-func (a *app) hwnd() uintptr { return uintptr(a.w.Window()) }
+// winHost : actions Windows (dialogues COM, ShellExecute, Explorateur).
+type winHost struct{ w webview2.WebView }
 
-func (a *app) toast(msg string, isErr bool) {
-	a.post(map[string]any{"type": "toast", "msg": msg, "err": isErr})
-}
+func (h winHost) hwnd() uintptr { return uintptr(h.w.Window()) }
 
-func (a *app) pick(folder bool) {
-	go func() {
-		o := DialogOptions{Title: "Choisir un fichier à analyser", Filters: []Filter{
-			{"Documents PDF et Word", "*.pdf;*.docx;*.docm;*.dotx"},
-			{"Tous les fichiers", "*.*"},
-		}}
-		if folder {
-			o = DialogOptions{Title: "Choisir un dossier à analyser", Folder: true}
-		}
-		p, err := ShowDialog(a.hwnd(), o)
-		if err != nil {
-			a.toast(err.Error(), true)
-			return
-		}
-		if p != "" {
-			a.post(map[string]any{"type": "picked", "path": p})
-		}
-	}()
-}
-
-// Communication Go -> page : la page relève elle-même la file d'événements
-// (poll, toutes les 150 ms pendant une analyse). Les réponses aux appels de la
-// page passent par le fil de l'interface, ce qui est fiable ; un envoi direct
-// depuis une goroutine (Dispatch) restait bloqué jusqu'au clic suivant.
-func (a *app) post(ev map[string]any) {
-	a.mu.Lock()
-	a.queue = append(a.queue, ev)
-	a.mu.Unlock()
-}
-
-func (a *app) poll() []map[string]any {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	evs := a.queue
-	a.queue = nil
-	if evs == nil {
-		return []map[string]any{}
+func (h winHost) pickPath(folder bool) (string, error) {
+	o := DialogOptions{Title: "Choisir un fichier à analyser", Filters: []Filter{
+		{"Documents PDF et Word", "*.pdf;*.docx;*.docm;*.dotx"},
+		{"Tous les fichiers", "*.*"},
+	}}
+	if folder {
+		o = DialogOptions{Title: "Choisir un dossier à analyser", Folder: true}
 	}
-	return evs
+	return ShowDialog(h.hwnd(), o)
 }
 
-func (a *app) startScan(path string, o scanOpts) error {
-	path = strings.Trim(strings.TrimSpace(path), `"`)
-	if _, err := os.Stat(path); err != nil {
-		return fmt.Errorf("chemin introuvable : %s", path)
-	}
-	a.mu.Lock()
-	if a.running {
-		a.mu.Unlock()
-		return errors.New("une analyse est déjà en cours")
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	a.running, a.cancel = true, cancel
-	a.findings, a.errs = nil, nil
-	a.mu.Unlock()
-
-	workers := workersFor(o.Perf)
-
-	go func() {
-		err := scan.Run(ctx, scan.Options{NoOCR: !o.OCR, OCRAlways: o.Always, WithDR: o.DR, Workers: workers},
-			[]string{path}, scan.Hooks{
-				OCRStatus: func(ok bool, msg string) { a.post(map[string]any{"type": "ocr", "ok": ok, "msg": msg}) },
-				Total:     func(n int) { a.post(map[string]any{"type": "total", "n": n}) },
-				Result: func(r scan.Result) {
-					ev := map[string]any{"type": "result", "path": r.Path}
-					a.mu.Lock()
-					if r.Err != nil {
-						ev["error"] = r.Err.Error()
-						ev["detail"] = scan.Detail(r.Err)
-						a.errs = append(a.errs, scan.FileError{File: r.Path, Error: r.Err.Error(), Detail: scan.Detail(r.Err)})
-					} else if len(r.Findings) > 0 {
-						ev["findings"] = r.Findings
-						a.findings = append(a.findings, r.Findings...)
-					}
-					a.mu.Unlock()
-					a.post(ev)
-				},
-			})
-		done := map[string]any{"type": "done"}
-		if err != nil {
-			done["error"] = err.Error()
-			done["cancelled"] = errors.Is(err, context.Canceled)
-		}
-		a.mu.Lock()
-		a.running, a.cancel = false, nil
-		a.mu.Unlock()
-		a.post(done)
-		cancel()
-	}()
-	return nil
+func (h winHost) savePath(name, ext, kind string) (string, error) {
+	return ShowDialog(h.hwnd(), DialogOptions{
+		Title: "Exporter les résultats", Save: true,
+		FileName: name, DefaultExt: ext, Filters: []Filter{{kind, "*." + ext}},
+	})
 }
 
-func (a *app) stopScan() {
-	a.mu.Lock()
-	if a.cancel != nil {
-		a.cancel()
-	}
-	a.mu.Unlock()
-}
-
-// openFile n'ouvre que des documents analysables : jamais un exécutable.
-func (a *app) openFile(path string) {
-	if !scan.Supported(path) {
-		return
-	}
+func (h winHost) open(path string) error {
 	verb, _ := windows.UTF16PtrFromString("open")
 	file, err := windows.UTF16PtrFromString(path)
 	if err != nil {
-		return
+		return err
 	}
-	if err := windows.ShellExecute(windows.Handle(a.hwnd()), verb, file, nil, nil, windows.SW_SHOWNORMAL); err != nil {
-		a.toast("Impossible d'ouvrir le fichier : "+err.Error(), true)
-	}
+	return windows.ShellExecute(windows.Handle(h.hwnd()), verb, file, nil, nil, windows.SW_SHOWNORMAL)
 }
 
-// revealFile ouvre l'explorateur sur le dossier, fichier sélectionné.
-func (a *app) revealFile(path string) {
-	if strings.ContainsAny(path, "\"\r\n") {
-		return
-	}
+// reveal ouvre l'Explorateur sur le dossier, fichier sélectionné.
+func (h winHost) reveal(path string) {
 	if _, err := os.Stat(path); err != nil {
 		path = filepath.Dir(path)
 	}
-	cmd := exec.Command("explorer.exe")
+	cmd := exec.Command(explorerPath())
 	cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: `explorer.exe /select,"` + path + `"`}
 	cmd.Start()
 	go cmd.Wait()
 }
 
-func (a *app) exportReport(format string) {
-	go func() {
-		a.mu.Lock()
-		rep := scan.Report{
-			Findings: append([]scan.Finding(nil), a.findings...),
-			Errors:   append([]scan.FileError(nil), a.errs...),
-		}
-		a.mu.Unlock()
-		name := "DRFinder_" + time.Now().Format("2006-01-02_15h04")
-		o := DialogOptions{Title: "Exporter les résultats", Save: true}
-		if format == "json" {
-			o.FileName, o.DefaultExt, o.Filters = name+".json", "json", []Filter{{"Rapport JSON", "*.json"}}
-		} else {
-			o.FileName, o.DefaultExt, o.Filters = name+".csv", "csv", []Filter{{"Tableau CSV (Excel)", "*.csv"}}
-		}
-		p, err := ShowDialog(a.hwnd(), o)
-		if err != nil || p == "" {
-			if err != nil {
-				a.toast(err.Error(), true)
-			}
-			return
-		}
-		if format == "json" {
-			err = scan.WriteJSON(p, rep)
-		} else {
-			err = scan.WriteCSV(p, rep.Findings)
-		}
-		if err != nil {
-			a.toast("Export impossible : "+err.Error(), true)
-			return
-		}
-		a.toast("Résultats exportés : "+filepath.Base(p), false)
-	}()
+// explorerPath : chemin absolu de l'Explorateur, jamais une recherche dans le PATH.
+func explorerPath() string {
+	if dir, err := windows.GetSystemWindowsDirectory(); err == nil && dir != "" {
+		return filepath.Join(dir, "explorer.exe")
+	}
+	return `C:\Windows\explorer.exe`
+}
+
+// hardenDLLSearch protège contre les DLL piégées (« DLL planting »).
+// Windows cherche une DLL d'abord dans le dossier du programme, puis dans le
+// dossier courant : sur une clé USB partagée, un WebView2Loader.dll déposé à
+// côté de DRFinder.exe serait exécuté à la place de la copie intégrée au
+// programme. Le dossier courant est retiré de la recherche ; une telle DLL à
+// côté de l'exe fait refuser le démarrage (aucun usage légitime).
+func hardenDLLSearch() {
+	_ = windows.SetDllDirectory("") // retire le dossier courant de la recherche
+	exe, err := os.Executable()
+	if err != nil {
+		return
+	}
+	dll := filepath.Join(filepath.Dir(exe), "WebView2Loader.dll")
+	if _, err := os.Stat(dll); err != nil {
+		return
+	}
+	title, _ := windows.UTF16PtrFromString("DRFinder")
+	msg, _ := windows.UTF16PtrFromString("Un fichier WebView2Loader.dll se trouve à côté de DRFinder.exe :\n" + dll +
+		"\n\nDRFinder contient sa propre copie de ce composant et ne charge pas une DLL déposée à côté de lui " +
+		"(elle pourrait avoir été modifiée). Supprimez ce fichier, puis relancez DRFinder.")
+	windows.MessageBox(0, msg, title, windows.MB_ICONERROR|windows.MB_OK)
+	os.Exit(1)
 }
 
 // --- DPI : rendu net sur les écrans à 125 %, 150 %...

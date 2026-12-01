@@ -1,6 +1,7 @@
-// DRFinder : recherche des marquages de classification (Diffusion Restreinte,
-// Confidentiel, Secret...) dans les fichiers PDF et DOCX, texte ou image.
-// Version ligne de commande ; l'interface Windows est dans cmd/drfinder-gui.
+// DRFinder : recherche des marquages de protection dans les fichiers PDF et DOCX,
+// texte ou image : classifications (Secret, Très Secret), mention Diffusion
+// Restreinte et niveaux de confidentialité industrielle (C1 à C3).
+// Version ligne de commande ; l'interface graphique est dans cmd/drfinder-gui.
 package main
 
 import (
@@ -18,7 +19,7 @@ import (
 	"drfinder/scan"
 )
 
-const version = "1.2.0"
+const version = "1.3.0"
 
 func main() {
 	var o scan.Options
@@ -28,6 +29,7 @@ func main() {
 	fl.BoolVar(&o.NoOCR, "no-ocr", false, "ne pas analyser les images (beaucoup plus rapide)")
 	fl.BoolVar(&o.OCRAlways, "ocr-always", false, "analyser les images même si un marquage texte a déjà été trouvé")
 	fl.BoolVar(&o.WithDR, "dr", false, "détecter aussi le sigle « DR » seul (faux positifs possibles)")
+	fl.BoolVar(&o.NoIndus, "no-industrial", false, "ne pas signaler les niveaux de confidentialité industrielle C1 à C3")
 	fl.BoolVar(&jsonOut, "json", false, "sortie JSON sur la sortie standard")
 	fl.BoolVar(&quiet, "q", false, "n'afficher que les fichiers marqués")
 	fl.StringVar(&csvPath, "csv", "", "écrire les résultats dans ce fichier CSV")
@@ -35,7 +37,7 @@ func main() {
 	fl.IntVar(&o.Workers, "workers", runtime.NumCPU(), "nombre de fichiers traités en parallèle")
 	fl.Int64Var(&o.MaxMB, "max-size", 200, "taille max d'un fichier en Mo (au-delà : ignoré)")
 	fl.Usage = func() {
-		fmt.Fprintf(os.Stderr, "DRFinder %s — recherche de marquages (Diffusion Restreinte, Confidentiel, Secret...) dans les PDF/DOCX\n\n", version)
+		fmt.Fprintf(os.Stderr, "DRFinder %s — recherche de marquages (Très Secret, Secret, Diffusion Restreinte, C1 à C3) dans les PDF/DOCX\n\n", version)
 		fmt.Fprintf(os.Stderr, "Usage : drfinder [options] <fichier ou dossier>...\n\nOptions :\n")
 		fl.PrintDefaults()
 		fmt.Fprintf(os.Stderr, "\nCode retour : 0 = rien trouvé, 1 = marquage trouvé, 2 = erreur\n")
@@ -117,7 +119,11 @@ func run(o scan.Options, paths []string, jsonOut, quiet bool, csvPath string) in
 				all = append(all, r.Findings...)
 				if !jsonOut {
 					for _, f := range r.Findings {
-						fmt.Printf("[%s] %s  —  %s (%s)  « %s »\n", f.Label, f.File, f.Where, f.Source, f.Excerpt)
+						old := ""
+						if f.Legacy {
+							old = ", ancienne mention"
+						}
+						fmt.Printf("[%s] %s  —  %s%s  —  %s (%s)  « %s »\n", f.Level, f.File, f.Label, old, f.Where, f.Source, f.Excerpt)
 					}
 				}
 			default:

@@ -5,8 +5,8 @@
 
 :root, [data-theme="dark"] {
   color-scheme: dark;
-  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-  --mono: "Cascadia Mono", "Cascadia Code", Consolas, "DejaVu Sans Mono", monospace;
+  --font: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --mono: "Cascadia Mono", "Cascadia Code", Consolas, "SF Mono", Menlo, "DejaVu Sans Mono", monospace;
 
   --bg: #0e1014;            /* fond de l'application */
   --surface: #15181e;       /* panneaux */
@@ -25,11 +25,15 @@
   --accent-soft: rgba(77, 159, 255, .14);
   --focus: #4d9fff;
 
-  /* Gravité des marquages — toujours accompagnée d'un texte */
-  --sev3: #ff6b6b; --sev3-bg: rgba(255, 107, 107, .12); /* Secret, Très Secret */
-  --sev2: #ff9f43; --sev2-bg: rgba(255, 159, 67, .12);  /* Confidentiel */
-  --sev1: #e8c547; --sev1-bg: rgba(232, 197, 71, .12);  /* Restreint */
-  --sev0: #7aa7d9; --sev0-bg: rgba(122, 167, 217, .12); /* Autre */
+  /* Niveaux des marquages — toujours accompagnés de leur libellé.
+     Défense nationale : rouge, orange, jaune. Confidentialité industrielle : violet, bleu, cyan. */
+  --lv-ts: #ff5c6c; --lv-ts-bg: rgba(255, 92, 108, .13);  /* Très Secret */
+  --lv-s:  #ff9f43; --lv-s-bg:  rgba(255, 159, 67, .12);  /* Secret */
+  --lv-dr: #e8c547; --lv-dr-bg: rgba(232, 197, 71, .12);  /* Diffusion Restreinte */
+  --lv-c3: #b294ff; --lv-c3-bg: rgba(178, 148, 255, .13); /* C3 */
+  --lv-c2: #6aa8ff; --lv-c2-bg: rgba(106, 168, 255, .13); /* C2 */
+  --lv-c1: #4fc9d4; --lv-c1-bg: rgba(79, 201, 212, .12);  /* C1 */
+  --lv-o:  #9aa3af; --lv-o-bg:  rgba(154, 163, 175, .12); /* Autre */
   --ok: #3ecf8e;    --ok-bg: rgba(62, 207, 142, .12);
   --warn: #ff9f43;  --warn-bg: rgba(255, 159, 67, .12);
   --danger: #ff6b6b; --danger-bg: rgba(255, 107, 107, .12);
@@ -56,10 +60,13 @@
   --on-accent: #ffffff;
   --accent-soft: rgba(26, 102, 209, .1);
   --focus: #1a66d1;
-  --sev3: #c62828; --sev3-bg: #fdecec;
-  --sev2: #b45309; --sev2-bg: #fdf0e3;
-  --sev1: #8a6a00; --sev1-bg: #fbf3d5;
-  --sev0: #2f5f95; --sev0-bg: #e8f0f9;
+  --lv-ts: #c62828; --lv-ts-bg: #fdecec;
+  --lv-s:  #b45309; --lv-s-bg:  #fdf0e3;
+  --lv-dr: #8a6a00; --lv-dr-bg: #fbf3d5;
+  --lv-c3: #6a3fc4; --lv-c3-bg: #f1ebfd;
+  --lv-c2: #1d5fbf; --lv-c2-bg: #e7f0fd;
+  --lv-c1: #0f7a73; --lv-c1-bg: #e2f5f3;
+  --lv-o:  #4b5563; --lv-o-bg:  #eef0f3;
   --ok: #1e7f4f;    --ok-bg: #e4f5ec;
   --warn: #b45309;  --warn-bg: #fdf0e3;
   --danger: #c62828; --danger-bg: #fdecec;
@@ -84,10 +91,13 @@
   --on-accent: #000028;
   --accent-soft: rgba(0, 255, 185, .1);
   --focus: #1491eb;
-  --sev3: #ff5a6a; --sev3-bg: rgba(217, 26, 48, .22);
-  --sev2: #fd9400; --sev2-bg: rgba(253, 148, 0, .16);
-  --sev1: #ffd732; --sev1-bg: rgba(255, 215, 50, .14);
-  --sev0: #00cccc; --sev0-bg: rgba(0, 204, 204, .12);
+  --lv-ts: #ff5a6a; --lv-ts-bg: rgba(217, 26, 48, .22);
+  --lv-s:  #fd9400; --lv-s-bg:  rgba(253, 148, 0, .16);
+  --lv-dr: #ffd732; --lv-dr-bg: rgba(255, 215, 50, .14);
+  --lv-c3: #b4a5ff; --lv-c3-bg: rgba(180, 165, 255, .14);
+  --lv-c2: #4cb4ff; --lv-c2-bg: rgba(76, 180, 255, .14);
+  --lv-c1: #00cccc; --lv-c1-bg: rgba(0, 204, 204, .12);
+  --lv-o:  #9a9db3; --lv-o-bg:  rgba(154, 157, 179, .12);
   --ok: #00ffb9;    --ok-bg: rgba(0, 255, 185, .1);
   --radius: 0;
 }
@@ -218,18 +228,19 @@ select option { background: var(--surface); color: var(--text); }
 .m-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--text-3); white-space: nowrap; }
 .m-val { font-size: 22px; line-height: 28px; font-weight: 600; }
 .m-sub { font-size: 11px; color: var(--text-3); }
-.m-marked .m-val { color: var(--sev3); }
+.m-marked .m-val { color: var(--lv-ts); }
 .m-clean .m-val { color: var(--ok); }
 .m-err .m-val { color: var(--warn); }
 .metric .m-val.zero { color: var(--text-3); }
 .dist-head { display: flex; justify-content: space-between; align-items: baseline; }
 .dist-bar { display: flex; height: 8px; border-radius: 2px; overflow: hidden; background: var(--raised); }
-.dist-bar span { height: 100%; transition: width .25s; }
-.dist-bar .d3 { background: var(--sev3); } .dist-bar .d2 { background: var(--sev2); }
-.dist-bar .d1 { background: var(--sev1); } .dist-bar .d0 { background: var(--sev0); }
-.dist-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--text-2); }
-.dist-legend span { display: inline-flex; align-items: center; gap: 6px; }
-.dist-legend i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+.dist-bar span { height: 100%; transition: width .25s; background: var(--c); }
+.dist-bar span + span { box-shadow: -1px 0 0 var(--surface); }
+.dist-legend { display: flex; flex-wrap: wrap; gap: 4px 22px; font-size: 12px; color: var(--text-2); }
+.lg-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.lg-title { font-size: 11px; color: var(--text-3); }
+.lg-item { display: inline-flex; align-items: center; gap: 6px; }
+.dist-legend i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; background: var(--c); }
 .dist-legend b { font-family: var(--mono); font-weight: 600; color: var(--text); }
 
 /* ================= résultats ================= */
@@ -273,7 +284,7 @@ table.grid { width: 100%; border-collapse: separate; border-spacing: 0; table-la
 .grid th:hover { color: var(--text); }
 .grid th[aria-sort="ascending"]::after { content: " ▲"; font-size: 8px; color: var(--accent); }
 .grid th[aria-sort="descending"]::after { content: " ▼"; font-size: 8px; color: var(--accent); }
-.c-sev { width: 132px; } .c-labels { width: 230px; } .c-where { width: 180px; } .c-src { width: 80px; }
+.c-sev { width: 184px; } .c-labels { width: 230px; } .c-where { width: 180px; } .c-src { width: 80px; }
 .grid td {
   height: 34px; padding: 0 10px; border-bottom: 1px solid var(--border);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -289,7 +300,7 @@ table.grid { width: 100%; border-collapse: separate; border-spacing: 0; table-la
 
 .sevtag { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600; }
 .sevtag::before { content: ""; width: 8px; height: 8px; border-radius: 2px; flex: none; background: currentColor; }
-.sevtag.l3 { color: var(--sev3); } .sevtag.l2 { color: var(--sev2); } .sevtag.l1 { color: var(--sev1); } .sevtag.l0 { color: var(--sev0); }
+.sevtag[class*="lv-"] { color: var(--c); }
 .sevtag.ok { color: var(--ok); } .sevtag.err { color: var(--warn); }
 
 /* Mention de classification : étiquette à chasse fixe, contour coloré */
@@ -297,8 +308,14 @@ table.grid { width: 100%; border-collapse: separate; border-spacing: 0; table-la
   display: inline-block; font-family: var(--mono); font-size: 11px; font-weight: 600; letter-spacing: .02em;
   line-height: 18px; padding: 0 6px; margin-right: 4px; border: 1px solid currentColor; border-radius: 2px;
 }
-.stamp.s3 { color: var(--sev3); background: var(--sev3-bg); } .stamp.s2 { color: var(--sev2); background: var(--sev2-bg); }
-.stamp.s1 { color: var(--sev1); background: var(--sev1-bg); } .stamp.s0 { color: var(--sev0); background: var(--sev0-bg); }
+.stamp { color: var(--c, var(--lv-o)); background: var(--cb, var(--lv-o-bg)); }
+.stamp .old { margin-left: 5px; font-weight: 500; font-size: 10px; letter-spacing: 0; text-transform: lowercase; opacity: .85; }
+
+/* Couleur de chaque niveau (--c : trait/texte, --cb : fond) */
+.lv-ts { --c: var(--lv-ts); --cb: var(--lv-ts-bg); } .lv-s  { --c: var(--lv-s);  --cb: var(--lv-s-bg); }
+.lv-dr { --c: var(--lv-dr); --cb: var(--lv-dr-bg); } .lv-c3 { --c: var(--lv-c3); --cb: var(--lv-c3-bg); }
+.lv-c2 { --c: var(--lv-c2); --cb: var(--lv-c2-bg); } .lv-c1 { --c: var(--lv-c1); --cb: var(--lv-c1-bg); }
+.lv-o  { --c: var(--lv-o);  --cb: var(--lv-o-bg); }
 .errtext { color: var(--warn); }
 
 .empty { position: absolute; inset: 31px 0 0 0; display: grid; place-items: center; text-align: center; padding: 24px; color: var(--text-2); pointer-events: none; }
@@ -346,6 +363,8 @@ kbd {
   display: inline-block; min-width: 20px; padding: 1px 5px; font-family: var(--mono); font-size: 11px; text-align: center;
   color: var(--text); background: var(--raised); border: 1px solid var(--border-strong); border-bottom-width: 2px; border-radius: 3px;
 }
+.ref-lv { flex: none; width: 168px; display: flex; flex-wrap: wrap; gap: 4px; }
+.ref-lv .stamp { margin-right: 0; }
 .about { margin-top: 20px; color: var(--text-3); font-size: 11px; }
 
 /* ================= barre d'état ================= */

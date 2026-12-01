@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"image"
 	"io"
 	"os"
 	"strings"
@@ -15,8 +14,9 @@ import (
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 )
 
-// PDFText extrait le texte page par page.
-func PDFText(file string) (chunks []Chunk, err error) {
+// PDFText extrait le texte page par page. tick (facultatif) est appelé après
+// chaque page : il signale que l'analyse progresse (délai par fichier).
+func PDFText(file string, tick func()) (chunks []Chunk, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("PDF illisible (texte): %v", r)
@@ -38,6 +38,9 @@ func PDFText(file string) (chunks []Chunk, err error) {
 	n := r.NumPage()
 	for i := 1; i <= n; i++ {
 		txt, perr := pageText(r.Page(i))
+		if tick != nil {
+			tick()
+		}
 		if perr != nil || strings.TrimSpace(txt) == "" {
 			continue
 		}
@@ -78,7 +81,7 @@ var pdfConf = func() *model.Configuration {
 }()
 
 // PDFImages extrait les images embarquées (tampons, pages scannées).
-func PDFImages(file string) (imgs []Image, err error) {
+func PDFImages(file string) (_ []Image, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("PDF illisible (images): %v", r)
@@ -90,33 +93,29 @@ func PDFImages(file string) (imgs []Image, err error) {
 	}
 	defer f.Close()
 	errStop := errors.New("stop")
+	var set imageSet
 	err = api.ExtractImages(context.Background(), f, nil, func(img model.Image, _ bool, _ int) error {
-		if len(imgs) >= MaxImages {
+		if set.full() {
 			return errStop
 		}
 		if img.IsImgMask || img.Thumb || img.Reader == nil {
 			return nil
 		}
-		data, rerr := io.ReadAll(io.LimitReader(img.Reader, 80<<20))
+		data, rerr := io.ReadAll(io.LimitReader(img.Reader, maxImageFile))
 		if rerr != nil || len(data) == 0 {
-			return nil
-		}
-		// pdfcpu ne renseigne pas toujours Width/Height : on lit l'en-tête de l'image.
-		if cfg, _, cerr := image.DecodeConfig(bytes.NewReader(data)); cerr == nil &&
-			(cfg.Width < MinImageSide || cfg.Height < MinImageSide) {
 			return nil
 		}
 		ext := strings.ToLower(img.FileType)
 		if ext == "jpeg" {
 			ext = "jpg"
 		}
-		imgs = append(imgs, Image{Where: fmt.Sprintf("page %d (image)", img.PageNr), Ext: ext, Data: data})
+		set.add(Image{Where: fmt.Sprintf("page %d (image)", img.PageNr), Ext: ext, Data: data})
 		return nil
 	}, pdfConf)
 	if errors.Is(err, errStop) {
 		err = nil
 	}
-	return imgs, err
+	return set.imgs, err
 }
 
 // repairPDF reconstruit un PDF à la structure abîmée et renvoie un lecteur sur

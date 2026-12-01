@@ -24,20 +24,21 @@ type Prepared struct {
 	Small bool // image d'origine petite : probablement un tampon, d'où des essais en rotation
 }
 
-// Prepare décode l'image, la passe en niveaux de gris, retire le bruit
+// Prepare passe l'image en niveaux de gris (sur fond blanc), retire le bruit
 // (filtre médian 3×3, efficace sur les scans granuleux) puis l'agrandit si besoin.
-// ok=false si le format n'est pas décodable : on passe alors les octets bruts à l'OCR.
-func Prepare(data []byte) (p Prepared, ok bool) {
-	src, _, err := image.Decode(bytes.NewReader(data))
-	if err != nil {
-		return p, false
-	}
+func Prepare(src image.Image) Prepared {
 	b := src.Bounds()
 	w, h := b.Dx(), b.Dy()
 	gray := image.NewGray(image.Rect(0, 0, w, h))
-	// fond blanc pour les PNG transparents
-	draw.Draw(gray, gray.Bounds(), image.NewUniform(color.White), image.Point{}, draw.Src)
-	draw.Draw(gray, gray.Bounds(), src, b.Min, draw.Over)
+	px := rgbAt(src)
+	for y := 0; y < h; y++ {
+		row := gray.Pix[y*gray.Stride : y*gray.Stride+w]
+		for x := range row {
+			r, g, bl := px(b.Min.X+x, b.Min.Y+y)
+			// même pondération que color.GrayModel
+			row[x] = uint8((19595*uint32(r) + 38470*uint32(g) + 7471*uint32(bl) + 1<<15) >> 16)
+		}
+	}
 	gray = median3(gray)
 
 	scale := 1.0
@@ -49,7 +50,55 @@ func Prepare(data []byte) (p Prepared, ok bool) {
 		draw.CatmullRom.Scale(big, big.Bounds(), gray, gray.Bounds(), draw.Src, nil)
 		gray = big
 	}
-	return Prepared{Img: gray, Small: w < 2000 && h < 2000}, true
+	return Prepared{Img: gray, Small: w < 2000 && h < 2000}
+}
+
+// rgbAt renvoie une fonction de lecture rapide des pixels (rouge, vert, bleu sur
+// 8 bits, composés sur fond blanc). image.Image.At alloue à chaque pixel : sur
+// une page scannée (des dizaines de millions de pixels), l'accès direct aux
+// formats courants (JPEG, PNG) est bien plus rapide.
+func rgbAt(src image.Image) func(x, y int) (uint8, uint8, uint8) {
+	switch m := src.(type) {
+	case *image.YCbCr: // JPEG couleur
+		return func(x, y int) (uint8, uint8, uint8) {
+			return color.YCbCrToRGB(m.Y[m.YOffset(x, y)], m.Cb[m.COffset(x, y)], m.Cr[m.COffset(x, y)])
+		}
+	case *image.Gray: // JPEG ou PNG en niveaux de gris
+		return func(x, y int) (uint8, uint8, uint8) {
+			v := m.Pix[m.PixOffset(x, y)]
+			return v, v, v
+		}
+	case *image.RGBA: // couleurs prémultipliées : c + (255 - alpha) compose sur blanc
+		return func(x, y int) (uint8, uint8, uint8) {
+			p := m.Pix[m.PixOffset(x, y):]
+			w := 255 - p[3]
+			return p[0] + w, p[1] + w, p[2] + w
+		}
+	case *image.NRGBA: // PNG avec transparence
+		return func(x, y int) (uint8, uint8, uint8) {
+			p := m.Pix[m.PixOffset(x, y):]
+			a := uint32(p[3])
+			over := func(c uint8) uint8 { return uint8((uint32(c)*a + 255*(255-a) + 127) / 255) }
+			return over(p[0]), over(p[1]), over(p[2])
+		}
+	case *image.Paletted: // GIF, PNG à palette : conversion une fois par couleur
+		var pal [256][3]uint8
+		for i, c := range m.Palette {
+			r, g, b, a := c.RGBA()
+			w := 0xffff - a
+			pal[i] = [3]uint8{uint8((r + w) >> 8), uint8((g + w) >> 8), uint8((b + w) >> 8)}
+		}
+		return func(x, y int) (uint8, uint8, uint8) {
+			c := pal[m.Pix[m.PixOffset(x, y)]]
+			return c[0], c[1], c[2]
+		}
+	default:
+		return func(x, y int) (uint8, uint8, uint8) {
+			r, g, b, a := src.At(x, y).RGBA()
+			w := 0xffff - a
+			return uint8((r + w) >> 8), uint8((g + w) >> 8), uint8((b + w) >> 8)
+		}
+	}
 }
 
 // median3 applique un filtre médian 3×3 (supprime les points de bruit isolés).
@@ -57,25 +106,39 @@ func median3(g *image.Gray) *image.Gray {
 	w, h := g.Rect.Dx(), g.Rect.Dy()
 	out := image.NewGray(g.Rect)
 	copy(out.Pix, g.Pix)
-	var win [9]uint8
 	for y := 1; y < h-1; y++ {
+		up, mid, down := g.Pix[(y-1)*g.Stride:], g.Pix[y*g.Stride:], g.Pix[(y+1)*g.Stride:]
+		dst := out.Pix[y*out.Stride:]
 		for x := 1; x < w-1; x++ {
-			k := 0
-			for dy := -1; dy <= 1; dy++ {
-				row := (y+dy)*g.Stride + x
-				win[k], win[k+1], win[k+2] = g.Pix[row-1], g.Pix[row], g.Pix[row+1]
-				k += 3
-			}
-			// tri par insertion de 9 valeurs
-			for i := 1; i < 9; i++ {
-				for j := i; j > 0 && win[j] < win[j-1]; j-- {
-					win[j], win[j-1] = win[j-1], win[j]
-				}
-			}
-			out.Pix[y*out.Stride+x] = win[4]
+			dst[x] = med9(up[x-1], up[x], up[x+1], mid[x-1], mid[x], mid[x+1], down[x-1], down[x], down[x+1])
 		}
 	}
 	return out
+}
+
+// med9 : médiane de 9 valeurs par un réseau de 19 comparaisons fixes
+// (sans branchement), bien plus rapide qu'un tri à chaque pixel.
+func med9(p0, p1, p2, p3, p4, p5, p6, p7, p8 uint8) uint8 {
+	p1, p2 = min(p1, p2), max(p1, p2)
+	p4, p5 = min(p4, p5), max(p4, p5)
+	p7, p8 = min(p7, p8), max(p7, p8)
+	p0, p1 = min(p0, p1), max(p0, p1)
+	p3, p4 = min(p3, p4), max(p3, p4)
+	p6, p7 = min(p6, p7), max(p6, p7)
+	p1, p2 = min(p1, p2), max(p1, p2)
+	p4, p5 = min(p4, p5), max(p4, p5)
+	p7, p8 = min(p7, p8), max(p7, p8)
+	p0, p3 = min(p0, p3), max(p0, p3)
+	p5, p8 = min(p5, p8), max(p5, p8)
+	p4, p7 = min(p4, p7), max(p4, p7)
+	p3, p6 = min(p3, p6), max(p3, p6)
+	p1, p4 = min(p1, p4), max(p1, p4)
+	p2, p5 = min(p2, p5), max(p2, p5)
+	p4, p7 = min(p4, p7), max(p4, p7)
+	p4, p2 = min(p4, p2), max(p4, p2)
+	p6, p4 = min(p6, p4), max(p6, p4)
+	p4, p2 = min(p4, p2), max(p4, p2)
+	return p4
 }
 
 // Rotate tourne l'image de deg degrés (fond blanc, interpolation bilinéaire).
@@ -121,17 +184,13 @@ func PNG(img image.Image) []byte {
 // StampMask isole l'encre de couleur (tampons rouges, bleus...) : les pixels
 // saturés deviennent noirs sur fond blanc, le texte noir et gris disparaît.
 // L'image est recadrée sur la zone colorée. ok=false s'il n'y a pas assez de couleur.
-func StampMask(data []byte) (*image.Gray, bool) {
-	src, _, err := image.Decode(bytes.NewReader(data))
-	if err != nil {
-		return nil, false
-	}
+func StampMask(src image.Image) (*image.Gray, bool) {
 	b := src.Bounds()
+	px := rgbAt(src)
 	minX, minY, maxX, maxY, n := b.Max.X, b.Max.Y, b.Min.X, b.Min.Y, 0
 	colored := func(x, y int) bool {
-		r, g, bl, _ := src.At(x, y).RGBA()
-		hi, lo := max(r, g, bl), min(r, g, bl)
-		return hi-lo > 0x5000 // saturation suffisante
+		r, g, bl := px(x, y)
+		return max(r, g, bl)-min(r, g, bl) >= 80 // saturation suffisante
 	}
 	for y := b.Min.Y; y < b.Max.Y; y++ {
 		for x := b.Min.X; x < b.Max.X; x++ {

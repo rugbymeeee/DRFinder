@@ -29,7 +29,7 @@
     <button class="tab" data-page="settings">Paramètres</button>
   </nav>
   <div class="grow"></div>
-  <span class="engine" id="ocrChip" data-state="unknown" title="Moteur de lecture des images (OCR Windows)">
+  <span class="engine" id="ocrChip" data-state="unknown" title="Moteur de lecture des images">
     <span class="led" aria-hidden="true"></span><span>OCR</span><span class="engine-val" id="ocrChipText">en attente</span>
   </span>
 </header>
@@ -54,6 +54,9 @@
       </label>
       <label class="toggle" title="Lit aussi les images des documents où un marquage texte a déjà été trouvé (plus lent)">
         <input type="checkbox" id="optAlways"><span class="tg"></span>Images systématiques
+      </label>
+      <label class="toggle" title="Signale les niveaux de confidentialité industrielle C1, C2 et C3 (C0, public, n'est jamais signalé)">
+        <input type="checkbox" id="optIndus"><span class="tg"></span>Niveaux C1–C3
       </label>
       <label class="toggle" title="Signale aussi le sigle « DR » isolé (risque de faux positifs)">
         <input type="checkbox" id="optDR"><span class="tg"></span>Sigle DR
@@ -134,7 +137,7 @@
 
     <h2>Affichage</h2>
     <div class="row-set">
-      <div class="rs-text"><strong>Thème</strong><span>Sombre par défaut. « Selon Windows » suit le réglage clair/sombre du système.</span></div>
+      <div class="rs-text"><strong>Thème</strong><span>Sombre par défaut. « Selon <span data-os>Windows</span> » suit le réglage clair/sombre du système.</span></div>
       <label class="field select"><select id="setTheme" aria-label="Thème">
         <option value="dark">Sombre</option>
         <option value="light">Clair</option>
@@ -153,28 +156,54 @@
       </select><span data-ico="chevron" class="muted"></span></label>
     </div>
     <div class="row-set">
-      <div class="rs-text"><strong>Moteur de lecture des images</strong><span id="ocrDesc">OCR intégré à Windows. Vérifié à la première image rencontrée.</span></div>
+      <div class="rs-text"><strong>Moteur de lecture des images</strong><span id="ocrDesc">OCR intégré au système. Vérifié à la première image rencontrée.</span></div>
       <span class="engine" id="ocrState" data-state="unknown"><span class="led" aria-hidden="true"></span><span class="engine-val" id="ocrStateText">non vérifié</span></span>
+    </div>
+
+    <h2>Référentiel des niveaux</h2>
+    <div class="row-set">
+      <div class="ref-lv"><span class="stamp lv-ts">TRES SECRET</span><span class="stamp lv-s">SECRET</span></div>
+      <div class="rs-text"><strong>Classifications du secret de la défense nationale</strong><span>Deux niveaux depuis la réforme de 2021 : Secret et Très Secret. Les anciennes mentions (Très Secret Défense, Secret Défense, Confidentiel Défense) restent signalées, avec l'indication « ancienne ».</span></div>
+    </div>
+    <div class="row-set">
+      <div class="ref-lv"><span class="stamp lv-dr">DIFFUSION RESTREINTE</span></div>
+      <div class="rs-text"><strong>Mention de protection</strong><span>Diffusion Restreinte n'est pas une classification : elle limite la diffusion aux personnes qui ont besoin d'en connaître. Les équivalents étrangers (NATO/EU RESTRICTED, OFFICIAL SENSITIVE…) sont rangés ici.</span></div>
+    </div>
+    <div class="row-set">
+      <div class="ref-lv"><span class="stamp lv-c3">C3</span><span class="stamp lv-c2">C2</span><span class="stamp lv-c1">C1</span></div>
+      <div class="rs-text"><strong>Confidentialité industrielle</strong><span>Un niveau est retenu s'il est annoncé (« Confidentialité : C2 »), qualifié (« C2 – Confidentiel »), seul sur sa ligne (tampon, en-tête) ou dans un en-tête ou pied de page Word. C0 (public) n'est pas signalé.</span></div>
+    </div>
+    <div class="row-set">
+      <div class="ref-lv"><span class="stamp lv-o">CONFIDENTIEL</span></div>
+      <div class="rs-text"><strong>Autre</strong><span>Mention générique sans niveau précis, en majuscules : CONFIDENTIEL, CONFIDENTIAL.</span></div>
     </div>
 
     <h2>Sécurité</h2>
     <div class="row-set">
-      <div class="rs-text"><strong>Analyse locale</strong><span>Aucun fichier ni résultat ne quitte ce poste : pas de connexion réseau. Les images lues sont copiées un instant dans le dossier temporaire de Windows, puis supprimées.</span></div>
+      <div class="rs-text"><strong>Analyse locale</strong><span>Aucun fichier ni résultat ne quitte ce poste : pas de connexion réseau. Les images sont transmises en mémoire au moteur de lecture : aucun fragment de document n'est écrit sur le disque.</span></div>
       <span data-ico="lock" class="muted"></span>
     </div>
     <div class="row-set">
-      <div class="rs-text"><strong>Ouverture des fichiers</strong><span>Seuls les documents PDF et Word peuvent être ouverts depuis DRFinder, avec l'application associée de Windows.</span></div>
+      <div class="rs-text"><strong>Rapports exportés</strong><span>Un rapport CSV ou JSON cite les chemins et des extraits des documents analysés : il doit être protégé au même niveau que ces documents.</span></div>
+      <span data-ico="alert" class="muted"></span>
+    </div>
+    <div class="row-set" data-only="browser" hidden>
+      <div class="rs-text"><strong>Interface dans le navigateur</strong><span>Sous macOS et Linux, DRFinder affiche cette page dans votre navigateur depuis une adresse locale (127.0.0.1), protégée par une clé aléatoire : elle n'est pas joignable depuis le réseau. Fermez la fenêtre du terminal pour quitter.</span></div>
+      <span data-ico="shield" class="muted"></span>
+    </div>
+    <div class="row-set">
+      <div class="rs-text"><strong>Ouverture des fichiers</strong><span>Seuls les documents PDF et Word peuvent être ouverts depuis DRFinder, avec l'application associée du système.</span></div>
       <span data-ico="shield" class="muted"></span>
     </div>
 
     <h2>Raccourcis</h2>
     <div class="row-set keys">
       <div><kbd>Entrée</kbd> lancer l'analyse</div>
-      <div><kbd>Ctrl</kbd> <kbd>F</kbd> filtrer</div>
+      <div><kbd data-mod>Ctrl</kbd> <kbd>F</kbd> filtrer</div>
       <div><kbd>↑</kbd> <kbd>↓</kbd> parcourir</div>
-      <div><kbd>Ctrl</kbd> <kbd>O</kbd> ouvrir le fichier</div>
-      <div><kbd>Ctrl</kbd> <kbd>E</kbd> afficher dans l'Explorateur</div>
-      <div><kbd>Ctrl</kbd> <kbd>,</kbd> paramètres</div>
+      <div><kbd data-mod>Ctrl</kbd> <kbd>O</kbd> ouvrir le fichier</div>
+      <div><kbd data-mod>Ctrl</kbd> <kbd>E</kbd> afficher dans le dossier</div>
+      <div><kbd data-mod>Ctrl</kbd> <kbd>,</kbd> paramètres</div>
     </div>
 
     <p class="about mono" id="about"></p>
