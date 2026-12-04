@@ -14,12 +14,11 @@ import (
 
 // DOCX lit le texte d'un fichier .docx (zip). Le texte des filigranes WordArt/VML est inclus.
 // Les images sont lues à part (DOCXImages), seulement si le texte ne suffit pas.
-func DOCX(file string) (chunks []Chunk, err error) {
-	zr, err := zip.OpenReader(file)
+func DOCX(src Source) (chunks []Chunk, err error) {
+	zr, err := zip.NewReader(src, src.Size())
 	if err != nil {
 		return nil, err
 	}
-	defer zr.Close()
 
 	files := append([]*zip.File(nil), zr.File...)
 	sort.Slice(files, func(i, j int) bool { return files[i].Name < files[j].Name })
@@ -55,12 +54,11 @@ func DOCX(file string) (chunks []Chunk, err error) {
 }
 
 // DOCXImages lit les images embarquées d'un .docx (tampons, en-têtes en image, scans).
-func DOCXImages(file string) ([]Image, error) {
-	zr, err := zip.OpenReader(file)
+func DOCXImages(src Source) ([]Image, error) {
+	zr, err := zip.NewReader(src, src.Size())
 	if err != nil {
 		return nil, err
 	}
-	defer zr.Close()
 	files := append([]*zip.File(nil), zr.File...)
 	sort.Slice(files, func(i, j int) bool { return files[i].Name < files[j].Name })
 	var set imageSet

@@ -375,7 +375,7 @@ const macPick = `on run argv
 		if item 1 of argv is "folder" then
 			return POSIX path of (choose folder with prompt "Choisir un dossier à analyser")
 		else
-			return POSIX path of (choose file with prompt "Choisir un fichier PDF ou Word à analyser" of type {"com.adobe.pdf", "org.openxmlformats.wordprocessingml.document", "pdf", "docx", "docm", "dotx"})
+			return POSIX path of (choose file with prompt "Choisir un document ou une archive à analyser" of type {"com.adobe.pdf", "org.openxmlformats.wordprocessingml.document", "public.zip-archive", "public.archive", "pdf", "docx", "docm", "dotx", "zip", "7z", "rar", "tar", "tgz", "gz", "bz2", "xz"})
 		end if
 	end tell
 end run`
@@ -403,8 +403,8 @@ func (unixHost) pickPath(folder bool) (string, error) {
 		return p, nil
 	}
 	if z, err := exec.LookPath("zenity"); err == nil {
-		args := []string{"--file-selection", "--title=Choisir un fichier PDF ou Word à analyser",
-			"--file-filter=Documents PDF et Word | *.pdf *.PDF *.docx *.docm *.dotx"}
+		args := []string{"--file-selection", "--title=Choisir un document ou une archive à analyser",
+			"--file-filter=Documents et archives | *.pdf *.PDF *.docx *.docm *.dotx *.zip *.7z *.rar *.tar *.tgz *.gz *.bz2 *.xz"}
 		if folder {
 			args = []string{"--file-selection", "--directory", "--title=Choisir un dossier à analyser"}
 		}
@@ -415,7 +415,7 @@ func (unixHost) pickPath(folder bool) (string, error) {
 		if folder {
 			return dialog(k, "--title", "Choisir un dossier à analyser", "--getexistingdirectory", home)
 		}
-		return dialog(k, "--title", "Choisir un fichier à analyser", "--getopenfilename", home, "*.pdf *.docx *.docm *.dotx|Documents PDF et Word")
+		return dialog(k, "--title", "Choisir un fichier à analyser", "--getopenfilename", home, "*.pdf *.docx *.docm *.dotx *.zip *.7z *.rar *.tar *.tgz *.gz *.bz2 *.xz|Documents et archives")
 	}
 	return "", errNoPicker
 }
@@ -451,6 +451,22 @@ func downloadsDir() string {
 		}
 	}
 	return home
+}
+
+// documentsDir : dossier Documents de l'utilisateur (dossier XDG sous Linux).
+func documentsDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return os.TempDir()
+	}
+	if runtime.GOOS == "linux" {
+		if out, err := exec.Command("xdg-user-dir", "DOCUMENTS").Output(); err == nil {
+			if d := strings.TrimSpace(string(out)); d != "" && d != home && filepath.IsAbs(d) {
+				return d
+			}
+		}
+	}
+	return filepath.Join(home, "Documents")
 }
 
 // osascript exécute un script AppleScript ; les valeurs passent en arguments

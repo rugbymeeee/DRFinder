@@ -14,3 +14,10 @@
 *.command text eol=lf
 packaging/mac/drfinder text eol=lf
 *.dll  binary
+*.zip  binary
+*.7z   binary
+*.rar  binary
+*.gz   binary
+*.tgz  binary
+*.bz2  binary
+*.xz   binary

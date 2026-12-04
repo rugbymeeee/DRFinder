@@ -47,7 +47,7 @@
       <span class="drop-badge" data-only="windows" hidden title="Glisser-déposer : déposez un dossier ou un fichier dans la fenêtre"><span data-ico="drop"></span></span>
     </label>
     <button class="btn" id="pickFolder" title="Choisir un dossier"><span data-ico="folder"></span>Dossier</button>
-    <button class="btn" id="pickFile" title="Choisir un fichier PDF ou DOCX"><span data-ico="file"></span>Fichier</button>
+    <button class="btn" id="pickFile" title="Choisir un document PDF ou Word, ou une archive"><span data-ico="file"></span>Fichier</button>
     <span class="sep" aria-hidden="true"></span>
     <div class="toggles" role="group" aria-label="Options">
       <label class="toggle" title="Lit le texte des images : tampons, en-têtes en image, documents scannés">
@@ -102,16 +102,17 @@
         <span data-ico="chevron" class="muted"></span>
       </label>
       <div class="menu-wrap">
-        <button class="btn" id="exportBtn" aria-haspopup="menu" aria-expanded="false" disabled><span data-ico="download"></span>Exporter<span data-ico="chevron"></span></button>
+        <button class="btn" id="exportBtn" aria-haspopup="menu" aria-expanded="false" title="Exporter les résultats" disabled><span data-ico="download"></span><span class="btn-label">Exporter</span><span data-ico="chevron"></span></button>
         <div class="menu" id="exportMenu" role="menu" hidden>
+          <button role="menuitem" data-fmt="pdf">Rapport PDF <span class="muted">imprimable</span></button>
           <button role="menuitem" data-fmt="csv">Rapport CSV <span class="muted">Excel</span></button>
           <button role="menuitem" data-fmt="json">Rapport JSON <span class="muted">outils</span></button>
         </div>
       </div>
-      <button class="btn" id="clear" hidden title="Effacer les résultats et la cible, pour repartir de zéro"><span data-ico="erase"></span><span id="clearText">Effacer</span></button>
+      <button class="btn" id="clear" hidden title="Effacer les résultats et la cible, pour repartir de zéro"><span data-ico="erase"></span><span id="clearText" class="btn-label">Effacer</span></button>
     </div>
 
-    <div class="split">
+    <div class="split" id="split">
       <div class="table-wrap" id="tableWrap">
         <table class="grid">
           <thead>
@@ -158,6 +159,10 @@
       </select><span data-ico="chevron" class="muted"></span></label>
     </div>
     <div class="row-set">
+      <div class="rs-text"><strong>Archives</strong><span>Analyse aussi les documents rangés dans les archives ZIP, 7z, RAR et TAR (y compris .tar.gz), jusqu'à 3 niveaux d'archives imbriquées. Tout est lu en mémoire : rien n'est extrait sur le disque. Les archives protégées par mot de passe sont signalées.</span></div>
+      <label class="toggle" title="Ouvrir les archives"><input type="checkbox" id="setArchives"><span class="tg"></span></label>
+    </div>
+    <div class="row-set">
       <div class="rs-text"><strong>Moteur de lecture des images</strong><span id="ocrDesc">OCR intégré au système. Vérifié à la première image rencontrée.</span></div>
       <span class="engine" id="ocrState" data-state="unknown"><span class="led" aria-hidden="true"></span><span class="engine-val" id="ocrStateText">non vérifié</span></span>
     </div>
@@ -186,7 +191,7 @@
       <span data-ico="lock" class="muted"></span>
     </div>
     <div class="row-set">
-      <div class="rs-text"><strong>Rapports exportés</strong><span>Un rapport CSV ou JSON cite les chemins et des extraits des documents analysés : il doit être protégé au même niveau que ces documents.</span></div>
+      <div class="rs-text"><strong>Rapports exportés</strong><span>Chaque analyse enregistre un rapport PDF (nom du poste, cible, marquages trouvés et leurs extraits) dans le dossier « Rapports » : à côté du programme sur une clé USB, sinon dans Documents › DRFinder › Rapports. Ce rapport, comme un export CSV ou JSON, cite les chemins et des extraits des documents analysés : il doit être protégé au même niveau que ces documents.</span></div>
       <span data-ico="alert" class="muted"></span>
     </div>
     <div class="row-set" data-only="browser" hidden>
@@ -194,7 +199,7 @@
       <span data-ico="shield" class="muted"></span>
     </div>
     <div class="row-set">
-      <div class="rs-text"><strong>Ouverture des fichiers</strong><span>Seuls les documents PDF et Word peuvent être ouverts depuis DRFinder, avec l'application associée du système.</span></div>
+      <div class="rs-text"><strong>Ouverture des fichiers</strong><span>Seuls les documents PDF et Word, et les archives, peuvent être ouverts depuis DRFinder, avec l'application associée du système. Pour un document contenu dans une archive, c'est l'archive qui s'ouvre.</span></div>
       <span data-ico="shield" class="muted"></span>
     </div>
 
@@ -219,6 +224,7 @@
   <span class="st-item mono" id="stWorkers"></span>
   <div class="grow"></div>
   <span class="st-item mono" id="stState">Prêt</span>
+  <button class="st-item st-link" id="stReport" hidden><span data-ico="file"></span>Rapport PDF</button>
 </footer>
 
 <!-- Zone de dépôt : s'allume quand un fichier ou un dossier survole la fenêtre -->
@@ -226,7 +232,7 @@
   <div class="drop-card">
     <span data-ico="drop"></span>
     <strong>Relâchez pour choisir la cible</strong>
-    <span>Un dossier, ou un fichier PDF ou Word</span>
+    <span>Un dossier, un document PDF ou Word, ou une archive</span>
   </div>
 </div>
 

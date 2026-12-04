@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"unsafe"
 
@@ -40,10 +41,11 @@ type Chromium struct {
 	// Callbacks
 	MessageCallback func(string)
 
-	// Ajout DRFinder : fichiers et dossiers déposés dans la page, envoyés par
-	// chrome.webview.postMessageWithAdditionalObjects(FileDropMessage, fichiers).
+	// Ajout DRFinder : fichiers déposés dans la page, envoyés par
+	// chrome.webview.postMessageWithAdditionalObjects(message, fichiers) avec un
+	// message qui commence par FileDropMessage. Le message complet est transmis.
 	FileDropMessage              string
-	FileDropCallback             func(paths []string)
+	FileDropCallback             func(message string, paths []string)
 	WebResourceRequestedCallback func(request *ICoreWebView2WebResourceRequest, args *ICoreWebView2WebResourceRequestedEventArgs)
 	NavigationCompletedCallback  func(sender *ICoreWebView2, args *ICoreWebView2NavigationCompletedEventArgs)
 	AcceleratorKeyCallback       func(uint) bool
@@ -241,11 +243,12 @@ func (e *Chromium) MessageReceived(sender *ICoreWebView2, args *iCoreWebView2Web
 		uintptr(unsafe.Pointer(args)),
 		uintptr(unsafe.Pointer(&message)),
 	)
-	if e.FileDropCallback != nil && e.FileDropMessage != "" && message != nil &&
-		w32.Utf16PtrToString(message) == e.FileDropMessage {
-		windows.CoTaskMemFree(unsafe.Pointer(message))
-		e.FileDropCallback(droppedPaths(args))
-		return 0
+	if e.FileDropCallback != nil && e.FileDropMessage != "" && message != nil {
+		if msg := w32.Utf16PtrToString(message); strings.HasPrefix(msg, e.FileDropMessage) {
+			windows.CoTaskMemFree(unsafe.Pointer(message))
+			e.FileDropCallback(msg, droppedPaths(args))
+			return 0
+		}
 	}
 	if e.MessageCallback != nil {
 		e.MessageCallback(w32.Utf16PtrToString(message))

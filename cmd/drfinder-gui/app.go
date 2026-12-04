@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/user"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -54,28 +55,41 @@ type app struct {
 	cancel   context.CancelFunc
 	findings []scan.Finding
 	errs     []scan.FileError
+	last     *scanRecord // dernière analyse, pour son rapport PDF
+}
+
+// scanRecord : ce que le rapport PDF dit de l'analyse elle-même.
+type scanRecord struct {
+	target      string
+	opts        scanOpts
+	start, end  time.Time
+	total, done int
+	cancelled   bool
+	err         string
 }
 
 type scanOpts struct {
-	OCR    bool   `json:"ocr"`
-	Always bool   `json:"always"`
-	DR     bool   `json:"dr"`
-	Indus  bool   `json:"indus"`
-	Perf   string `json:"perf"`
+	OCR      bool   `json:"ocr"`
+	Always   bool   `json:"always"`
+	DR       bool   `json:"dr"`
+	Indus    bool   `json:"indus"`
+	Archives bool   `json:"archives"`
+	Perf     string `json:"perf"`
 }
 
 // settings : réglages de l'interface (emplacement : settingsPath, propre au système).
 type settings struct {
-	Theme  string `json:"theme"` // system | light | dark | siemens
-	Perf   string `json:"perf"`  // eco | balanced | fast
-	OCR    bool   `json:"ocr"`
-	Always bool   `json:"always"`
-	DR     bool   `json:"dr"`
-	Indus  bool   `json:"indus"` // niveaux industriels C1 à C3
+	Theme    string `json:"theme"` // system | light | dark | siemens
+	Perf     string `json:"perf"`  // eco | balanced | fast
+	OCR      bool   `json:"ocr"`
+	Always   bool   `json:"always"`
+	DR       bool   `json:"dr"`
+	Indus    bool   `json:"indus"`    // niveaux industriels C1 à C3
+	Archives bool   `json:"archives"` // ouvrir les archives (zip, 7z, rar, tar)
 }
 
 func defaultSettings() settings {
-	return settings{Theme: "dark", Perf: "balanced", OCR: true, Indus: true}
+	return settings{Theme: "dark", Perf: "balanced", OCR: true, Indus: true, Archives: true}
 }
 
 func (s *settings) sanitize() {
@@ -202,16 +216,27 @@ func (a *app) startScan(path string, o scanOpts) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	a.running, a.cancel = true, cancel
 	a.findings, a.errs = nil, nil
+	rec := &scanRecord{target: path, opts: o, start: time.Now()}
+	a.last = rec
 	a.mu.Unlock()
 
-	opts := scan.Options{NoOCR: !o.OCR, OCRAlways: o.Always, WithDR: o.DR, NoIndus: !o.Indus, Workers: workersFor(o.Perf)}
+	opts := scan.Options{NoOCR: !o.OCR, OCRAlways: o.Always, WithDR: o.DR, NoIndus: !o.Indus, NoArchive: !o.Archives, Workers: workersFor(o.Perf)}
 	go func() {
 		err := scan.Run(ctx, opts, []string{path}, scan.Hooks{
 			OCRStatus: func(ok bool, msg string) { a.post(map[string]any{"type": "ocr", "ok": ok, "msg": msg}) },
-			Total:     func(n int) { a.post(map[string]any{"type": "total", "n": n}) },
+			Total: func(n int) {
+				a.mu.Lock()
+				rec.total = n
+				a.mu.Unlock()
+				a.post(map[string]any{"type": "total", "n": n})
+			},
 			Result: func(r scan.Result) {
 				ev := map[string]any{"type": "result", "path": r.Path}
+				if r.Container != "" { // document contenu dans une archive
+					ev["container"], ev["inner"] = r.Container, r.Inner
+				}
 				a.mu.Lock()
+				rec.done++
 				if r.Err != nil {
 					ev["error"] = r.Err.Error()
 					ev["detail"] = scan.Detail(r.Err)
@@ -228,6 +253,18 @@ func (a *app) startScan(path string, o scanOpts) error {
 		if err != nil {
 			done["error"] = err.Error()
 			done["cancelled"] = errors.Is(err, context.Canceled)
+		}
+		a.mu.Lock()
+		rec.end = time.Now()
+		if err != nil {
+			rec.err, rec.cancelled = err.Error(), errors.Is(err, context.Canceled)
+		}
+		a.mu.Unlock()
+		// Chaque analyse laisse un rapport PDF, même sans marquage ou interrompue.
+		if p, rerr := a.autoReport(); rerr != nil {
+			done["reportError"] = "Rapport PDF non enregistré : " + rerr.Error()
+		} else {
+			done["report"] = p
 		}
 		a.mu.Lock()
 		a.running, a.cancel = false, nil
@@ -275,7 +312,18 @@ func (a *app) exportReport(format string) {
 		name := "DRFinder_" + time.Now().Format("2006-01-02_15h04")
 		var p string
 		var err error
-		if format == "json" {
+		if format == "pdf" {
+			p, err = a.h.savePath(name+".pdf", "pdf", "Rapport PDF")
+			if err == nil && p != "" {
+				if err = a.writePDF(p); err == nil {
+					a.post(map[string]any{"type": "exported"})
+					a.toast("Rapport PDF enregistré : "+p+". Il cite des extraits des documents analysés : protégez-le au même niveau.", false)
+					return
+				}
+				a.toast("Export impossible : "+err.Error(), true)
+				return
+			}
+		} else if format == "json" {
 			p, err = a.h.savePath(name+".json", "json", "Rapport JSON")
 		} else {
 			p, err = a.h.savePath(name+".csv", "csv", "Tableau CSV (Excel)")
@@ -301,21 +349,149 @@ func (a *app) exportReport(format string) {
 	}()
 }
 
-// dropMessage : message envoyé par la page avec les fichiers déposés (Windows).
-const dropMessage = "drfinder:drop"
+// reportsDir : dossier des rapports PDF automatiques. Sur une clé USB, à côté
+// du programme ; sinon dans Documents\DRFinder\Rapports.
+func reportsDir() string {
+	if dir := portable(); dir != "" {
+		return filepath.Join(dir, "Rapports")
+	}
+	return filepath.Join(documentsDir(), "DRFinder", "Rapports")
+}
+
+// autoReport écrit le rapport PDF de la dernière analyse dans reportsDir.
+func (a *app) autoReport() (string, error) {
+	dir := reportsDir()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	a.mu.Lock()
+	end := time.Now()
+	if a.last != nil {
+		end = a.last.end
+	}
+	a.mu.Unlock()
+	base := "DRFinder_" + safeName(hostname()) + "_" + end.Format("2006-01-02_15h04m05")
+	p := filepath.Join(dir, base+".pdf")
+	for i := 2; ; i++ { // deux analyses dans la même seconde
+		if _, err := os.Lstat(p); errors.Is(err, os.ErrNotExist) {
+			break
+		}
+		p = filepath.Join(dir, fmt.Sprintf("%s_%d.pdf", base, i))
+	}
+	return p, a.writePDF(p)
+}
+
+// writePDF écrit le rapport PDF des résultats en mémoire (dernière analyse).
+func (a *app) writePDF(p string) error {
+	a.mu.Lock()
+	rec := a.last
+	if rec == nil {
+		a.mu.Unlock()
+		return errors.New("aucune analyse à rapporter")
+	}
+	r := *rec
+	rep := scan.Report{
+		Findings: append([]scan.Finding(nil), a.findings...),
+		Errors:   append([]scan.FileError(nil), a.errs...),
+	}
+	a.mu.Unlock()
+	if r.end.IsZero() {
+		r.end = time.Now()
+	}
+	info := scan.PDFInfo{
+		Host: hostname(), User: username(), OS: runtime.GOOS + "/" + runtime.GOARCH, Version: version,
+		Target: r.target, Start: r.start, End: r.end, Options: r.opts.describe(),
+		Total: r.total, Done: r.done, Cancelled: r.cancelled, Err: r.err,
+	}
+	return scan.WritePDF(p, info, rep)
+}
+
+// describe : options de l'analyse, en clair, pour le rapport.
+func (o scanOpts) describe() []string {
+	var l []string
+	switch {
+	case !o.OCR:
+		l = append(l, "images non analysées (OCR désactivé)")
+	case o.Always:
+		l = append(l, "OCR des images systématique")
+	default:
+		l = append(l, "OCR des images")
+	}
+	if o.Archives {
+		l = append(l, "archives ouvertes")
+	} else {
+		l = append(l, "archives non ouvertes")
+	}
+	if o.Indus {
+		l = append(l, "niveaux C1 à C3")
+	}
+	if o.DR {
+		l = append(l, "sigle DR seul")
+	}
+	if o.Perf != "" {
+		l = append(l, "performance : "+o.Perf)
+	}
+	return l
+}
+
+func hostname() string {
+	if h, err := os.Hostname(); err == nil && h != "" {
+		return h
+	}
+	return "poste-inconnu"
+}
+
+func username() string {
+	if u, err := user.Current(); err == nil && u.Username != "" {
+		return u.Username
+	}
+	for _, k := range []string{"USERNAME", "USER"} {
+		if v := os.Getenv(k); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// safeName garde un nom de fichier sûr sur tous les systèmes.
+func safeName(s string) string {
+	b := []rune(s)
+	for i, r := range b {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' || r == '.') {
+			b[i] = '_'
+		}
+	}
+	if len(b) > 64 {
+		b = b[:64]
+	}
+	return string(b)
+}
+
+// dropPrefix : début du message envoyé par la page avec les fichiers déposés
+// (Windows). Il est suivi, en JSON, du nombre de niveaux à remonter pour chaque
+// fichier joint : 0 pour un fichier déposé lui-même ; pour un dossier, la page
+// joint un fichier qu'il contient et indique sa profondeur dans le dossier.
+const dropPrefix = "drfinder:drop:"
 
 // dropped reçoit les chemins déposés dans la fenêtre et indique pour chacun
-// s'il est analysable (dossier, ou fichier PDF / Word). La page choisit la cible.
-func (a *app) dropped(paths []string) {
+// s'il est analysable (dossier, ou fichier PDF / Word / archive). La page choisit la cible.
+func (a *app) dropped(message string, paths []string) {
+	var depths []int
+	_ = json.Unmarshal([]byte(strings.TrimPrefix(message, dropPrefix)), &depths)
 	items := []map[string]any{}
-	for _, p := range paths {
+	for i, p := range paths {
+		if i < len(depths) {
+			for d := min(depths[i], 64); d > 0; d-- {
+				p = filepath.Dir(p)
+			}
+		}
 		st, err := os.Stat(p)
 		if err != nil {
 			continue
 		}
 		items = append(items, map[string]any{"path": p, "dir": st.IsDir(), "ok": st.IsDir() || scan.Supported(p)})
 	}
-	a.post(map[string]any{"type": "dropped", "items": items, "total": len(paths)})
+	a.post(map[string]any{"type": "dropped", "items": items, "total": len(depths), "received": len(paths)})
 }
 
 // clearResults oublie les résultats de la dernière analyse (bouton Effacer) :
@@ -326,7 +502,7 @@ func (a *app) clearResults() error {
 	if a.running {
 		return errors.New("une analyse est en cours")
 	}
-	a.findings, a.errs = nil, nil
+	a.findings, a.errs, a.last = nil, nil, nil
 	return nil
 }
 

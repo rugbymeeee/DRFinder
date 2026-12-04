@@ -4,7 +4,45 @@ package extract
 import (
 	"bytes"
 	"image"
+	"io"
+	"os"
 )
+
+// Source est le contenu d'un document : un fichier sur le disque, ou un
+// document décompressé en mémoire depuis une archive (rien n'est écrit sur le disque).
+type Source interface {
+	io.ReaderAt
+	io.ReadSeeker
+	Size() int64
+}
+
+// fileSource adapte un *os.File (qui n'a pas de méthode Size).
+type fileSource struct {
+	*os.File
+	size int64
+}
+
+func (f fileSource) Size() int64 { return f.size }
+
+// OpenFile ouvre un document du disque. L'appelant ferme le fichier.
+func OpenFile(path string) (Source, io.Closer, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	st, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, nil, err
+	}
+	return fileSource{f, st.Size()}, f, nil
+}
+
+// rewind replace la lecture au début (sources partagées entre plusieurs lectures).
+func rewind(src Source) error {
+	_, err := src.Seek(0, io.SeekStart)
+	return err
+}
 
 // Chunk est un morceau de texte localisé (page, en-tête...).
 type Chunk struct {

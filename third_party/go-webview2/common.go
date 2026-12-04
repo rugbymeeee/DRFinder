@@ -25,11 +25,12 @@ const (
 // WebView is the interface for the webview.
 type WebView interface {
 
-	// SetFileDropHandler (ajout DRFinder) : f reçoit les chemins des fichiers
-	// déposés dans la page, quand celle-ci appelle
-	// chrome.webview.postMessageWithAdditionalObjects(message, fichiers).
+	// SetFileDropHandler (ajout DRFinder) : f reçoit le message et les chemins des
+	// fichiers joints quand la page appelle
+	// chrome.webview.postMessageWithAdditionalObjects(message, fichiers) avec un
+	// message qui commence par prefix.
 	// Appelé sur le fil de l'interface.
-	SetFileDropHandler(message string, f func(paths []string))
+	SetFileDropHandler(prefix string, f func(message string, paths []string))
 
 	// Run runs the main loop until it's terminated. After this function exits -
 	// you must destroy the webview.

@@ -48,3 +48,28 @@ func TestImageSet(t *testing.T) {
 		t.Fatalf("%d images, attendu 3", len(s.imgs))
 	}
 }
+
+func TestArchiveKind(t *testing.T) {
+	cases := map[string]string{
+		"a.zip": ArchiveZip, "A.ZIP": ArchiveZip, "b.7z": Archive7z, "c.rar": ArchiveRar,
+		"d.part1.rar": ArchiveRar, "e.tar": ArchiveTar, "f.tar.gz": ArchiveTgz, "g.tgz": ArchiveTgz,
+		"h.tar.bz2": ArchiveTbz2, "i.txz": ArchiveTxz, "rapport.docx": "", "x.pdf": "", "y.gz": "",
+	}
+	for in, want := range cases {
+		if got := ArchiveKind(in); got != want {
+			t.Errorf("%s : %q, attendu %q", in, got, want)
+		}
+	}
+}
+
+func TestCleanEntryName(t *testing.T) {
+	cases := map[string]string{
+		"dossier/doc.pdf": "dossier/doc.pdf", `win\sous\doc.pdf`: "win/sous/doc.pdf",
+		"../../etc/doc.pdf": "etc/doc.pdf", "./a/./b.pdf": "a/b.pdf", "a\x00b\nc.pdf": "abc.pdf", "": "(sans nom)",
+	}
+	for in, want := range cases {
+		if got := CleanEntryName(in); got != want {
+			t.Errorf("%q : %q, attendu %q", in, got, want)
+		}
+	}
+}

@@ -7,10 +7,8 @@
 package edge
 
 import (
-	"sync"
 	"unsafe"
 
-	"github.com/jchv/go-webview2/webviewloader"
 	"golang.org/x/sys/windows"
 )
 
@@ -34,32 +32,14 @@ type iCoreWebView2File struct {
 }
 
 // Les objets joints aux messages (GetAdditionalObjects) existent depuis le
-// runtime WebView2 113.0.1774.30. Avant, l'entrée n'existe pas dans la table
-// de l'objet : l'appeler planterait le programme.
-var (
-	additionalOnce sync.Once
-	additionalOK   bool
-)
-
-func additionalObjects() bool {
-	additionalOnce.Do(func() {
-		v, err := webviewloader.GetInstalledVersion()
-		if err != nil || v == "" {
-			return
-		}
-		c, err := webviewloader.CompareBrowserVersions(v, "113.0.1774.30")
-		additionalOK = err == nil && c >= 0
-	})
-	return additionalOK
-}
+// runtime WebView2 113. La page ne les envoie que si la fonction JavaScript
+// chrome.webview.postMessageWithAdditionalObjects existe, c'est-à-dire avec un
+// runtime qui les prend en charge : un message de dépôt implique leur présence.
 
 // droppedPaths renvoie les chemins des fichiers (et dossiers) joints au message.
 // La page n'y joint que des objets File : la collection ne contient que des
 // ICoreWebView2File.
 func droppedPaths(args *iCoreWebView2WebMessageReceivedEventArgs) (paths []string) {
-	if !additionalObjects() {
-		return nil
-	}
 	var coll *iCoreWebView2ObjectCollectionView
 	hr, _, _ := args.vtbl.GetAdditionalObjects.Call(uintptr(unsafe.Pointer(args)), uintptr(unsafe.Pointer(&coll)))
 	if windows.Handle(hr) != windows.S_OK || coll == nil {

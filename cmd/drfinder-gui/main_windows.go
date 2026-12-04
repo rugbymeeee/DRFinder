@@ -70,8 +70,8 @@ func main() {
 		DataPath:  dataDir,
 		WindowOptions: webview2.WindowOptions{
 			Title:  "DRFinder — Détection des marquages de classification",
-			Width:  uint(1180 * scale),
-			Height: uint(820 * scale),
+			Width:  uint(860 * scale), // fenêtre compacte ; Agrandir ou F11 pour le plein écran
+			Height: uint(580 * scale),
 			Center: true,
 		},
 	})
@@ -81,7 +81,7 @@ func main() {
 	}
 	defer w.Destroy()
 	setWindowIcon(uintptr(w.Window()), dataDir)
-	w.SetSize(int(900*scale), int(640*scale), webview2.HintMin)
+	w.SetSize(int(640*scale), int(440*scale), webview2.HintMin)
 
 	h := winHost{w}
 	a := &app{h: h}
@@ -103,8 +103,9 @@ func main() {
 	must(w.Bind("clearResults", a.clearResults))
 	// Fichier ou dossier déposé dans la fenêtre : la page l'envoie avec ses
 	// objets File, WebView2 en donne le chemin (runtime 113+).
-	w.SetFileDropHandler(dropMessage, a.dropped)
+	w.SetFileDropHandler(dropPrefix, a.dropped)
 	must(w.Bind("saveSettings", func(s settings) error { return saveSettings(s) }))
+	must(w.Bind("toggleFullscreen", func() bool { return toggleFullscreen(h.hwnd()) }))
 	must(w.Bind("setDarkTitleBar", func(dark bool) { setDarkTitleBar(h.hwnd(), dark) }))
 
 	st := loadSettings()
@@ -120,6 +121,17 @@ func must(err error) {
 	}
 }
 
+// documentsDir : dossier Documents de l'utilisateur (même redirigé, OneDrive...).
+func documentsDir() string {
+	if d, err := windows.KnownFolderPath(windows.FOLDERID_Documents, 0); err == nil && d != "" {
+		return d
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		return filepath.Join(home, "Documents")
+	}
+	return os.TempDir()
+}
+
 // winHost : actions Windows (dialogues COM, ShellExecute, Explorateur).
 type winHost struct{ w webview2.WebView }
 
@@ -127,6 +139,7 @@ func (h winHost) hwnd() uintptr { return uintptr(h.w.Window()) }
 
 func (h winHost) pickPath(folder bool) (string, error) {
 	o := DialogOptions{Title: "Choisir un fichier à analyser", Filters: []Filter{
+		{"Documents et archives", "*.pdf;*.docx;*.docm;*.dotx;*.zip;*.7z;*.rar;*.tar;*.tgz;*.gz;*.bz2;*.tbz2;*.xz;*.txz"},
 		{"Documents PDF et Word", "*.pdf;*.docx;*.docm;*.dotx"},
 		{"Tous les fichiers", "*.*"},
 	}}
@@ -193,6 +206,79 @@ func hardenDLLSearch() {
 		"(elle pourrait avoir été modifiée). Supprimez ce fichier, puis relancez DRFinder.")
 	windows.MessageBox(0, msg, title, windows.MB_ICONERROR|windows.MB_OK)
 	os.Exit(1)
+}
+
+// --- Plein écran (F11) : la fenêtre perd son cadre et couvre l'écran où elle
+// se trouve ; au second appel, elle retrouve son style et sa place.
+
+var fullscreen struct {
+	on    bool
+	style uintptr
+	place windowPlacement
+}
+
+type windowPlacement struct {
+	length, flags, showCmd uint32
+	minPos, maxPos         [2]int32
+	normal                 [4]int32
+}
+
+type monitorInfo struct {
+	size    uint32
+	monitor [4]int32 // left, top, right, bottom
+	work    [4]int32
+	flags   uint32
+}
+
+const (
+	gwlStyle            = ^uintptr(15) // GWL_STYLE (-16)
+	wsOverlappedWindow  = 0x00CF0000
+	monitorDefaultNear  = 2
+	swpNoZOrder         = 0x0004
+	swpNoOwnerZOrder    = 0x0200
+	swpFrameChanged     = 0x0020
+	swpNoMoveSizeZOrder = 0x0001 | 0x0002 | 0x0004
+)
+
+var (
+	procGetWindowLong      = user32.NewProc("GetWindowLongPtrW")
+	procSetWindowLong      = user32.NewProc("SetWindowLongPtrW")
+	procGetWindowPlacement = user32.NewProc("GetWindowPlacement")
+	procSetWindowPlacement = user32.NewProc("SetWindowPlacement")
+	procMonitorFromWindow  = user32.NewProc("MonitorFromWindow")
+	procGetMonitorInfo     = user32.NewProc("GetMonitorInfoW")
+	procSetWindowPos       = user32.NewProc("SetWindowPos")
+)
+
+// toggleFullscreen bascule le plein écran ; renvoie le nouvel état.
+func toggleFullscreen(hwnd uintptr) bool {
+	if procGetWindowLong.Find() != nil { // Windows 32 bits : fonctions sans « Ptr »
+		procGetWindowLong = user32.NewProc("GetWindowLongW")
+		procSetWindowLong = user32.NewProc("SetWindowLongW")
+	}
+	if !fullscreen.on {
+		style, _, _ := procGetWindowLong.Call(hwnd, gwlStyle)
+		fullscreen.place = windowPlacement{length: uint32(unsafe.Sizeof(windowPlacement{}))}
+		if r, _, _ := procGetWindowPlacement.Call(hwnd, uintptr(unsafe.Pointer(&fullscreen.place))); r == 0 {
+			return false
+		}
+		mi := monitorInfo{size: uint32(unsafe.Sizeof(monitorInfo{}))}
+		mon, _, _ := procMonitorFromWindow.Call(hwnd, monitorDefaultNear)
+		if r, _, _ := procGetMonitorInfo.Call(mon, uintptr(unsafe.Pointer(&mi))); r == 0 {
+			return false
+		}
+		fullscreen.style, fullscreen.on = style, true
+		procSetWindowLong.Call(hwnd, gwlStyle, style&^wsOverlappedWindow)
+		m := mi.monitor
+		procSetWindowPos.Call(hwnd, 0, uintptr(m[0]), uintptr(m[1]), uintptr(m[2]-m[0]), uintptr(m[3]-m[1]),
+			swpNoOwnerZOrder|swpFrameChanged|swpNoZOrder)
+		return true
+	}
+	fullscreen.on = false
+	procSetWindowLong.Call(hwnd, gwlStyle, fullscreen.style)
+	procSetWindowPlacement.Call(hwnd, uintptr(unsafe.Pointer(&fullscreen.place)))
+	procSetWindowPos.Call(hwnd, 0, 0, 0, 0, 0, swpNoMoveSizeZOrder|swpNoOwnerZOrder|swpFrameChanged)
+	return false
 }
 
 // --- DPI : rendu net sur les écrans à 125 %, 150 %...

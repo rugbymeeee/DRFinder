@@ -1,8 +1,11 @@
-﻿DRFinder - détection des marquages de protection (PDF, DOCX)
-============================================================
+﻿DRFinder - détection des marquages de protection (PDF, DOCX, archives)
+======================================================================
 
 AUCUNE INSTALLATION. Copiez ce dossier sur une clé USB et lancez DRFinder depuis n'importe quel
 poste Windows, Mac ou Linux.
+
+Les documents rangés dans des archives ZIP, 7z, RAR ou TAR sont analysés aussi, en mémoire :
+rien n'est extrait sur le disque. Une archive protégée par mot de passe est signalée.
 
 Niveaux signalés
 ----------------
@@ -18,6 +21,9 @@ Windows 10 ou 11 (64 bits) : dossier Windows
   DRFinder.exe   Interface graphique : double-cliquez.
                  Glissez un dossier ou un fichier dans sa fenêtre (ou sur son icône) :
                  il devient la cible. « Effacer » repart de zéro.
+                 La fenêtre s'ouvre en petit : Agrandir ou F11 pour le plein écran.
+                 Chaque analyse enregistre un rapport PDF dans le dossier « Rapports »
+                 (à côté du programme sur la clé, sinon Documents\DRFinder\Rapports).
   drfinder.exe   Version ligne de commande, sans aucun prérequis.
                  Double-clic : le programme demande le chemin à analyser.
                  Dans un terminal : drfinder.exe "D:\Documents" --csv resultats.csv
@@ -62,8 +68,9 @@ Confidentialité
 L'analyse est entièrement locale : aucun fichier ni résultat ne quitte le poste.
 Les images sont transmises en mémoire au moteur de lecture : aucun fragment de document
 n'est écrit sur le disque.
-Les rapports exportés (CSV, JSON) citent les chemins et des extraits des documents analysés :
-protégez-les au même niveau que ces documents.
+Chaque analyse enregistre un rapport PDF : nom du poste, cible, marquages trouvés et leurs
+extraits. Ce rapport, comme les exports CSV ou JSON, cite les chemins et des extraits des
+documents analysés : protégez-le au même niveau que ces documents.
 
 Si le système ou l'antivirus bloque l'exécution
 -----------------------------------------------

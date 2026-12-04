@@ -328,6 +328,8 @@ table.grid { width: 100%; border-collapse: separate; border-spacing: 0; table-la
 .d-head { padding: 14px 16px 12px; border-bottom: 1px solid var(--border); background: var(--surface); }
 .d-name { font-size: 14px; font-weight: 600; word-break: break-word; }
 .d-path { margin-top: 4px; font-family: var(--mono); font-size: 11px; color: var(--text-3); overflow-wrap: anywhere; }
+.d-head { position: relative; }
+.d-close { display: none; position: absolute; top: 8px; right: 8px; }
 .d-actions { display: flex; gap: 6px; margin-top: 12px; }
 .d-sec { padding: 12px 16px 4px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--text-3); }
 .kv { display: grid; grid-template-columns: 96px 1fr; gap: 4px 12px; padding: 0 16px 8px; font-size: 12px; }
@@ -375,6 +377,8 @@ kbd {
 .st-item { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .st-item .ico { width: 13px; height: 13px; }
 #stState.run { color: var(--accent); }
+.st-link { border: 0; padding: 0; background: none; font: inherit; color: var(--accent); cursor: pointer; }
+.st-link:hover { text-decoration: underline; }
 
 /* ================= notification ================= */
 .toast {
@@ -385,6 +389,10 @@ kbd {
 }
 .toast.err { border-left-color: var(--danger); }
 .toast.show { opacity: 1; transform: none; }
+.toast.actionable.show { pointer-events: auto; }
+.toast > .ico { flex: none; align-self: flex-start; margin-top: 2px; }
+.toast-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.toast-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 
 /* ================= glisser-déposer ================= */
 .drop-badge {
@@ -433,8 +441,55 @@ body.dragging .empty.idle > div { border-color: var(--accent); background: var(-
   .summary .dist { grid-column: 1 / -1; border-top: 1px solid var(--border); }
   .filterbar .search { width: 180px; } .filterbar .select { width: 170px; }
 }
+/* Fenêtre compacte (taille d'ouverture) : le détail passe par-dessus le tableau,
+   à l'ouverture d'une ligne ; Échap ou × le referme. */
 @media (max-width: 1040px) {
-  .details { display: none; }
+  .split { position: relative; }
+  /* Barre de commande sur deux lignes : cible + choix, puis options + lancement */
+  .cmdbar .target { flex: 1 1 calc(100% - 220px); min-width: 0; }
+  .cmdbar .sep { display: none; }
+  .cmdbar .toggles { flex: 1; }
+  .cmdbar #start, .cmdbar #stop { margin-left: auto; }
+  .details {
+    position: absolute; top: 0; right: 0; bottom: 0; z-index: 6; width: min(360px, 92%);
+    box-shadow: var(--shadow); transform: translateX(100%); visibility: hidden;
+    transition: transform .16s ease-out, visibility .16s;
+  }
+  .split.show-details .details { transform: none; visibility: visible; }
+  .d-close { display: inline-grid; }
+  .d-head { padding-right: 44px; }
   .cmdbar { flex-wrap: wrap; }
-  .cmdbar .target { flex-basis: 100%; }
+}
+/* Fenêtre basse ou étroite : synthèse sur une seule ligne, sans légende détaillée */
+@media (max-width: 1040px), (max-height: 720px) {
+  .summary { grid-template-columns: repeat(4, minmax(72px, max-content)) 1fr; }
+  .summary .dist { grid-column: auto; border-top: 0; justify-content: center; }
+  .metric, .dist { padding: 5px 12px; }
+  .m-val { font-size: 17px; line-height: 21px; }
+  .m-sub, .dist-legend { display: none; }
+  .m-label { font-size: 10px; }
+}
+@media (max-width: 900px) {
+  .c-where { display: none; }
+  .c-sev { width: 150px; } .c-labels { width: 180px; }
+  .page { padding: 8px 10px; gap: 8px; }
+  .topbar { gap: 12px; padding: 0 10px; }
+  .toggles { flex-wrap: wrap; gap: 6px 12px; }
+  .metric, .dist { padding: 6px 12px; }
+  .m-val { font-size: 18px; line-height: 22px; }
+  .filterbar .grow { display: none; }
+  .filterbar .search { flex: 1; width: auto; min-width: 140px; }
+  .filterbar .select { width: 140px; }
+  .filterbar .search { min-width: 120px; }
+  .filterbar .btn-label { display: none; }
+  .filterbar .btn.confirm .btn-label { display: inline; }
+  .seg button { padding: 0 8px; }
+  .row-set.keys { grid-template-columns: repeat(2, 1fr); }
+  .statusbar { gap: 12px; padding: 0 10px; }
+}
+@media (max-width: 720px) {
+  .statusbar .st-item:first-child, #stWorkers { display: none; }
+  .filterbar { flex-wrap: wrap; }
+  .filterbar .search { order: 5; flex-basis: 100%; }
+  .c-sev { width: 120px; } .c-labels { width: 140px; }
 }

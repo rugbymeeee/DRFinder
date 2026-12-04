@@ -1,6 +1,7 @@
 package scan
 
 import (
+	"drfinder/extract"
 	"errors"
 	"io/fs"
 	"path/filepath"
@@ -34,9 +35,13 @@ func friendly(err error, path string, size int64) error {
 	if errors.As(err, &re) {
 		return err
 	}
+	if errors.Is(err, extract.ErrArchivePassword) {
+		return &ReadError{Msg: "Archive protégée par mot de passe : contenu illisible"}
+	}
 	d := err.Error()
 	low := strings.ToLower(d)
 	isPDF := strings.EqualFold(filepath.Ext(path), ".pdf")
+	isArchive := IsArchive(path) && !IsDocument(path)
 	msg := "Lecture impossible"
 	switch {
 	case size == 0:
@@ -47,6 +52,12 @@ func friendly(err error, path string, size int64) error {
 		msg = "Fichier introuvable (déplacé ou supprimé pendant l'analyse)"
 	case strings.Contains(low, "being used by another process"):
 		msg = "Fichier verrouillé par une autre application"
+	case isArchive && (strings.Contains(low, "encrypt") || strings.Contains(low, "password") || strings.Contains(low, "mot de passe")):
+		msg = "Archive protégée par mot de passe : contenu illisible"
+	case isArchive && strings.Contains(low, "multi-volume"):
+		msg = "Archive en plusieurs volumes incomplète : un volume manque à côté de ce fichier"
+	case isArchive:
+		msg = "Archive endommagée, ou format de compression non pris en charge"
 	case strings.Contains(low, "encrypt") || strings.Contains(low, "password"):
 		msg = "Document protégé par mot de passe : contenu illisible"
 	case isPDF && strings.Contains(low, "invalid header"):

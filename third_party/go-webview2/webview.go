@@ -390,9 +390,9 @@ func (w *webview) Navigate(url string) {
 	w.browser.Navigate(url)
 }
 
-func (w *webview) SetFileDropHandler(message string, f func(paths []string)) {
+func (w *webview) SetFileDropHandler(prefix string, f func(message string, paths []string)) {
 	if c, ok := w.browser.(*edge.Chromium); ok {
-		c.FileDropMessage, c.FileDropCallback = message, f
+		c.FileDropMessage, c.FileDropCallback = prefix, f
 	}
 }
 

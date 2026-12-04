@@ -33,3 +33,12 @@ niveaux/SECRET_et_C3.docx;SECRET + C3;Secret + C3;classification et niveau indus
 niveaux/TSD_ancienne_mention.docx;TRES SECRET DEFENSE;Très Secret (ancienne mention);ancienne mention, avant la réforme de 2021
 niveaux/negatif_annexe_C2.docx;AUCUN;—;« annexe C2 », « réf. C1-2024 » : pas des niveaux
 niveaux/negatif_C0_public.pdf;AUCUN;—;C0 (public) n'est pas signalé
+archives/dossier_projet.zip › projet/note_DR.docx;DIFFUSION RESTREINTE;Diffusion Restreinte;document dans un zip
+archives/dossier_projet.zip › projet/compte_rendu.docx;AUCUN;—;document sans marquage dans un zip (le .txt voisin est ignoré)
+archives/imbrique.zip › lot/interne.zip › C3_annonce.pdf;C3;C3;zip dans un zip
+archives/secret.7z › SECRET_et_C3.docx;SECRET + C3;Secret + C3;archive 7z
+archives/rapport.tar.gz › rapport/SD_page5.pdf;SECRET DEFENSE;Secret (ancienne mention);archive tar.gz
+archives/note.rar › C2_seul_sur_sa_ligne.pdf;C2;C2;archive RAR
+archives/protege.zip › confidentiel.docx;ERREUR;—;zip protégé par mot de passe : document signalé illisible
+archives/protege.7z;ERREUR;—;7z entièrement chiffré : archive signalée protégée
+archives/sans_document.zip;AUCUN;—;archive sans document analysable

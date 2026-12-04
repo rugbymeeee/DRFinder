@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 
 	"github.com/ledongthuc/pdf"
@@ -16,24 +15,22 @@ import (
 
 // PDFText extrait le texte page par page. tick (facultatif) est appelé après
 // chaque page : il signale que l'analyse progresse (délai par fichier).
-func PDFText(file string, tick func()) (chunks []Chunk, err error) {
+func PDFText(src Source, tick func()) (chunks []Chunk, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("PDF illisible (texte): %v", r)
 		}
 	}()
-	f, r, err := pdf.Open(file)
+	r, err := pdf.NewReader(src, src.Size())
 	if err != nil {
 		// Table de références (xref) abîmée : fréquent après un transfert qui a
 		// converti les fins de ligne (Git sous Windows, FTP en mode texte, e-mail).
 		// pdfcpu sait la reconstruire : on réécrit le PDF en mémoire, puis on relit.
-		r2, rerr := repairPDF(file)
+		r2, rerr := repairPDF(src)
 		if rerr != nil {
 			return nil, err // l'erreur d'origine est la plus parlante
 		}
 		r = r2
-	} else {
-		defer f.Close()
 	}
 	n := r.NumPage()
 	for i := 1; i <= n; i++ {
@@ -81,20 +78,18 @@ var pdfConf = func() *model.Configuration {
 }()
 
 // PDFImages extrait les images embarquées (tampons, pages scannées).
-func PDFImages(file string) (_ []Image, err error) {
+func PDFImages(src Source) (_ []Image, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("PDF illisible (images): %v", r)
 		}
 	}()
-	f, err := os.Open(file)
-	if err != nil {
+	if err := rewind(src); err != nil {
 		return nil, err
 	}
-	defer f.Close()
 	errStop := errors.New("stop")
 	var set imageSet
-	err = api.ExtractImages(context.Background(), f, nil, func(img model.Image, _ bool, _ int) error {
+	err = api.ExtractImages(context.Background(), src, nil, func(img model.Image, _ bool, _ int) error {
 		if set.full() {
 			return errStop
 		}
@@ -120,18 +115,16 @@ func PDFImages(file string) (_ []Image, err error) {
 
 // repairPDF reconstruit un PDF à la structure abîmée et renvoie un lecteur sur
 // la version réparée, en mémoire. Le fichier d'origine n'est jamais modifié.
-func repairPDF(file string) (r *pdf.Reader, err error) {
+func repairPDF(src Source) (r *pdf.Reader, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			err = fmt.Errorf("réparation impossible : %v", p)
 		}
 	}()
-	f, err := os.Open(file)
-	if err != nil {
+	if err := rewind(src); err != nil {
 		return nil, err
 	}
-	defer f.Close()
-	ctx, err := api.ReadContext(context.Background(), f, pdfConf)
+	ctx, err := api.ReadContext(context.Background(), src, pdfConf)
 	if err != nil {
 		return nil, err
 	}
